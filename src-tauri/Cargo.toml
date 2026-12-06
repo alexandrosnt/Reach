@@ -211,6 +211,11 @@ tauri-plugin-single-instance = "2"
 # and there is no other maintained option; see src/lib/explorer/drag-out.ts
 # for what it can and cannot do.
 tauri-plugin-drag = "2"
+# Import from Termius (src/termius): its IndexedDB rows are encrypted with
+# libsodium's crypto_secretbox (XSalsa20-Poly1305), and the SQLite backend
+# Chromium now uses stores some of them zstd-compressed.
+crypto_secretbox = "0.1"
+ruzstd = "0.9"
 
 # libgit2-sys links OpenSSL on Linux. It reaches us through ssh2-config's
 # build-dependency on git2, so the feature has to be unified in *both* the
@@ -293,6 +298,11 @@ cpal = "0.17"
 # Following the screen lock and sleep over D-Bus (src/system_lock.rs); the
 # version already in the tree.
 zbus = { version = "5", features = ["blocking-api"] }
+# Termius (the Linux packages run as "termius-app") keeps its master key in
+# the Secret Service through keytar, under attributes service/account rather
+# than keyring-core's service/username. Same Secret Service crate keyring's
+# Linux store already builds.
+secret-service = { version = "5", features = ["rt-tokio-crypto-rust"] }
 openssl-sys = { version = "0.9", features = ["vendored"] }
 
 # macOS only, and only to turn one user default off at launch: holding a key in

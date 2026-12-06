@@ -30,6 +30,8 @@ pub mod ssh;
 pub mod state;
 pub mod text;
 pub mod theme;
+#[cfg(desktop)]
+pub mod termius;
 pub mod tofu;
 pub mod toolchain;
 pub mod tunnel;
@@ -439,6 +441,7 @@ pub fn run() {
             x11server_remove,
             sshconfig_exists,
             ssh_options_report,
+            termius::termius_scan,
             ssh_key_import,
             ssh_key_list,
             ssh_key_update,
