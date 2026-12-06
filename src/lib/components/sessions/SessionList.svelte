@@ -18,11 +18,13 @@
 	import { registerSessionActions, shortcutLabel } from '#lib/state/shortcuts.svelte.js';
 	import { pendingSessionAction, takeSessionAction } from '#lib/state/palette.svelte.js';
 	import { parseAddress } from '#lib/utils/address.js';
+	import { isMobile } from '#lib/platform.js';
 	import { noteSessionUsed, forgetSession } from '#lib/state/recents.svelte.js';
 	import { onMount, tick } from 'svelte';
 	import { listen } from '@tauri-apps/api/event';
 	import SessionEditor from './SessionEditor.svelte';
 	import SshConfigImport from './SshConfigImport.svelte';
+	import TermiusImport from './TermiusImport.svelte';
 	import RdpImport from './RdpImport.svelte';
 	import RdmImport from './RdmImport.svelte';
 	import SessionCard from './SessionCard.svelte';
@@ -55,6 +57,7 @@
 	let showRdpConnect = $state(false);
 	let showEditor = $state(false);
 	let showImport = $state(false);
+	let showTermiusImport = $state(false);
 	let showRdpImport = $state(false);
 	let showRdmImport = $state(false);
 	let editingSession = $state<SessionConfig | undefined>();
@@ -1273,6 +1276,12 @@
 							<FaIcon icon={faFileImport} size={12} />
 							<span>{t('session.import_ssh_config')}</span>
 						</button>
+						{#if !isMobile()}
+							<button class="menu-item" role="menuitem" onclick={() => fromMenu(() => (showTermiusImport = true))}>
+								<FaIcon icon={faFileImport} size={12} />
+								<span>{t('session.import_termius')}</span>
+							</button>
+						{/if}
 						<button class="menu-item" role="menuitem" onclick={() => fromMenu(() => (showRdpImport = true))}>
 							<FaIcon icon={faFileImport} size={12} />
 							<span>{t('session.import_rdp')}</span>
@@ -1481,6 +1490,7 @@
 <RdpQuickConnect bind:open={showRdpConnect} />
 <SessionEditor bind:open={showEditor} editSession={editingSession} vaultId={targetVaultId} {folders} onsave={handleEditorSave} />
 <SshConfigImport bind:open={showImport} vaultId={targetVaultId} onsave={handleEditorSave} />
+<TermiusImport bind:open={showTermiusImport} vaultId={targetVaultId} onsave={handleEditorSave} />
 <RdpImport bind:open={showRdpImport} vaultId={targetVaultId} onsave={handleEditorSave} />
 <RdmImport bind:open={showRdmImport} vaultId={targetVaultId} onsave={handleEditorSave} />
 <UntrustedRefsDialog
