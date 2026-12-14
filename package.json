@@ -29,6 +29,7 @@
     "split:test": "node scripts/split-test.mjs",
     "webkit:test": "node --import ./scripts/resolve-lib.mjs scripts/webkit-input-test.mjs",
     "webkit:live": "node scripts/webkit-live-test.mjs",
+    "ime-commit:test": "node --import ./scripts/resolve-lib.mjs scripts/ime-commit-test.mjs",
     "archive:test": "node --import ./scripts/resolve-lib.mjs scripts/archive-progress-test.mjs",
     "drag:test": "node --import ./scripts/resolve-lib.mjs scripts/drag-out-test.mjs",
     "tofu:test": "node scripts/tofu-json-test.mjs",

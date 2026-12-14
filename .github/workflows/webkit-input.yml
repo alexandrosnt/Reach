@@ -21,6 +21,7 @@ on:
       - 'src/lib/terminal/**'
       - 'src/lib/platform.ts'
       - 'scripts/webkit-input-test.mjs'
+      - 'scripts/ime-commit-test.mjs'
       - 'scripts/webkit-live-test.mjs'
       - 'package.json'
       - 'package-lock.json'
@@ -30,6 +31,7 @@ on:
       - 'src/lib/terminal/**'
       - 'src/lib/platform.ts'
       - 'scripts/webkit-input-test.mjs'
+      - 'scripts/ime-commit-test.mjs'
       - 'scripts/webkit-live-test.mjs'
       - '.github/workflows/webkit-input.yml'
   workflow_dispatch:
@@ -62,6 +64,8 @@ jobs:
 
       - name: Adapter logic
         run: npm run webkit:test
+      - name: IBus commits sent once (#197)
+        run: npm run ime-commit:test
 
       - name: Real xterm in real WebKit
         run: npm run webkit:live
