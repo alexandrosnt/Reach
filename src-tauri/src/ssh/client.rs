@@ -2539,6 +2539,8 @@ async fn ssh_session_task(
     let mut extras = extras;
     let mut obscure_tick = tokio::time::interval(std::time::Duration::from_millis(5));
     obscure_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    // Set while a chaff ping is waiting for its reply; see the obscure tick.
+    let chaff_in_flight = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let stdin_null = policy.as_ref().is_some_and(|p| p.stdin_null);
     let idle_limit = policy.as_ref().and_then(|p| p.timeout_for("session"));
     let mut last_activity = std::time::Instant::now();
@@ -2694,8 +2696,25 @@ async fn ssh_session_task(
                 if let Some(bytes) = obscure.as_mut().and_then(|o| o.tick(now)) {
                     if bytes.is_empty() {
                         // Chaff: a ping, as ssh sends when no key was typed.
-                        let h = extras.handle.lock().await;
-                        let _ = h.send_ping().await;
+                        //
+                        // Sent from its own task, never awaited here. The
+                        // ping waits for the server's reply, and while this
+                        // loop waits it stops reading the channel. Under
+                        // heavy output (tcpdump just after typing the sudo
+                        // password) russh's per-channel queue fills, its
+                        // connection task blocks pushing into it and never
+                        // reads the reply: output stopped and typed keys,
+                        // Ctrl+C too, were never sent again. One at a time;
+                        // a chaff tick while one is out is simply skipped.
+                        use std::sync::atomic::Ordering;
+                        if !chaff_in_flight.swap(true, Ordering::AcqRel) {
+                            let handle = extras.handle.clone();
+                            let in_flight = chaff_in_flight.clone();
+                            tokio::spawn(async move {
+                                let _ = handle.lock().await.send_ping().await;
+                                in_flight.store(false, Ordering::Release);
+                            });
+                        }
                     } else if let Err(e) = channel.data(&bytes[..]).await {
                         tracing::error!("SSH '{}' write error: {}", connection_id, e);
                         break;
