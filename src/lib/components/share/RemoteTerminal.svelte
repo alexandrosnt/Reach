@@ -20,6 +20,7 @@
 	import { t } from '#lib/state/i18n.svelte.js';
 	import * as share from '#lib/state/share.svelte.js';
 	import { installWebkitInputFix } from '#lib/terminal/webkit-input-fix.js';
+	import { installCommitOnlyCompositionFix } from '#lib/terminal/commit-only-composition.js';
 
 	let container: HTMLDivElement | undefined = $state();
 	let term: Terminal | undefined;
@@ -51,6 +52,8 @@
 		// Same WebKit character loss as the main terminal (issue #47); the
 		// textarea only exists once open() has run.
 		const disposeWebkitInputFix = installWebkitInputFix(term);
+		// And the IBus commit that xterm sends more than once (issue #197).
+		const disposeCommitFix = installCommitOnlyCompositionFix(term);
 
 		const encoder = new TextEncoder();
 		term.onData((data) => {
@@ -62,6 +65,7 @@
 		return () => {
 			unsubscribe();
 			disposeWebkitInputFix();
+			disposeCommitFix();
 			term?.dispose();
 			term = undefined;
 		};

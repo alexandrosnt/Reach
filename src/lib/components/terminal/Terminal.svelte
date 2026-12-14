@@ -17,6 +17,7 @@
 	import { countPasteLines, shouldWarnOnPaste } from '#lib/terminal/paste.js';
 	import { shouldRearmIme, nudgeCaret, REARM_SETTLE_MS } from '#lib/terminal/ime.js';
 	import { installWebkitInputFix } from '#lib/terminal/webkit-input-fix.js';
+	import { installCommitOnlyCompositionFix } from '#lib/terminal/commit-only-composition.js';
 	import { isMobile, isWebKit } from '#lib/platform.js';
 	import { getCurrentWindow } from '@tauri-apps/api/window';
 	import { invoke } from '@tauri-apps/api/core';
@@ -269,6 +270,7 @@
 	let unlistenMoved: UnlistenFn | undefined;
 	let unlistenResized: UnlistenFn | undefined;
 	let disposeWebkitInputFix: (() => void) | undefined;
+	let disposeCommitFix: (() => void) | undefined;
 	/** True between compositionstart and compositionend — see #lib/terminal/ime. */
 	let composing = false;
 	let rearmTimer: ReturnType<typeof setTimeout> | undefined;
@@ -539,6 +541,10 @@
 		// never sees them (issue #47). No-op on WebView2.
 		disposeWebkitInputFix?.();
 		disposeWebkitInputFix = installWebkitInputFix(term);
+		// On Linux with IBus, each key arrives as an input-method commit that
+		// xterm sends twice and then some (issue #197). No-op on WebView2.
+		disposeCommitFix?.();
+		disposeCommitFix = installCommitOnlyCompositionFix(term);
 
 		term.onData((data: string) => {
 			data = applyBarModifiers(data);
@@ -874,6 +880,8 @@
 			unlistenResized?.();
 			disposeWebkitInputFix?.();
 			disposeWebkitInputFix = undefined;
+			disposeCommitFix?.();
+			disposeCommitFix = undefined;
 			clearTimeout(rearmTimer);
 			resizeObserver?.disconnect();
 			term.dispose();
