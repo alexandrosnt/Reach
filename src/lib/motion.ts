@@ -10,6 +10,8 @@ import { cubicIn } from 'svelte/easing';
 import type { TransitionConfig } from 'svelte/transition';
 
 export const EXIT_MS = 140;
+/** Menus are opened and closed far more often than dialogs, so go quicker. */
+export const MENU_EXIT_MS = 100;
 
 /** The system asks for less motion. Read each time, so a change applies at once. */
 export function reducedMotion(): boolean {

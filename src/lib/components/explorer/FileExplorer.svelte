@@ -37,6 +37,7 @@
 	import { addToast } from '#lib/state/toasts.svelte.js';
 	import { positionMenu } from '#lib/utils/positionMenu.js';
 	import ContextMenuBackdrop from '#lib/components/shared/ContextMenuBackdrop.svelte';
+	import { fadeAway, MENU_EXIT_MS } from '#lib/motion.js';
 	import FileNode from './FileNode.svelte';
 	import type { FileEntry } from '#lib/state/explorer.svelte.js';
 	import { listen, type UnlistenFn } from '@tauri-apps/api/event';
@@ -1197,6 +1198,7 @@
 	<ContextMenuBackdrop onclose={closeContextMenu} />
 	<div
 		class="context-menu pop-in"
+		out:fadeAway|global={{ duration: MENU_EXIT_MS }}
 		use:positionMenu={{ x: contextMenu.x, y: contextMenu.y }}
 	>
 		{#if contextMenu.entry}

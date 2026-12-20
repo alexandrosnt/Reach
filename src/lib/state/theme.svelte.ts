@@ -1,4 +1,6 @@
+import { tick } from 'svelte';
 import { themeListInstalled } from '#lib/ipc/theme.js';
+import { reducedMotion } from '#lib/motion.js';
 
 /**
  * Theme engine.
@@ -267,22 +269,49 @@ export async function loadInstalledThemes(): Promise<void> {
 	}
 }
 
+/** The theme on screen, or on its way there during a crossfade. */
+let shown: Theme | undefined;
+
 /**
  * Write a theme onto the document.
  *
  * Each token becomes an inline custom property on :root, which beats the
  * stylesheet defaults without needing a class per theme, and the dark/light
  * class is swapped so native chrome stays consistent.
+ *
+ * A change of theme after launch crossfades, where the webview can, rather
+ * than snapping every surface at once. Picking a theme in Settings applies it
+ * and also changes the setting the layout applies it from; the second call
+ * finds it already on its way and leaves the fade alone.
  */
 export function applyTheme(theme: Theme): void {
-	const root = document.documentElement;
-	for (const key of COLOR_KEYS) {
-		const value = theme.colors[key];
-		if (value) root.style.setProperty('--color-' + key, value);
+	if (shown === theme) return;
+	// Nothing to fade from at launch, nor when the same theme comes back as a
+	// new object (the installed list is read again).
+	const quiet = shown === undefined || JSON.stringify(shown) === JSON.stringify(theme);
+	shown = theme;
+
+	const paint = () => {
+		const root = document.documentElement;
+		for (const key of COLOR_KEYS) {
+			const value = theme.colors[key];
+			if (value) root.style.setProperty('--color-' + key, value);
+		}
+		root.classList.remove('dark', 'light');
+		root.classList.add(theme.appearance);
+		themeState.current = theme;
+	};
+
+	if (quiet || reducedMotion() || typeof document.startViewTransition !== 'function') {
+		paint();
+		return;
 	}
-	root.classList.remove('dark', 'light');
-	root.classList.add(theme.appearance);
-	themeState.current = theme;
+	// Wait a tick so the terminals, which recolour in an effect, are in the
+	// picture being faded to.
+	document.startViewTransition(async () => {
+		paint();
+		await tick();
+	});
 }
 
 /** Reject a theme that would leave part of the app unstyled. */

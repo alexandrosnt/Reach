@@ -36,7 +36,7 @@
 	import { sessionKind, sessionGet, sessionList, sessionDelete, sessionUpdate, sessionListFolders, sessionCreateFolder, sessionUpdateFolderParent, sessionDeleteFolder, sessionMoveToFolder, sessionRenameFolder, sessionDuplicate, type SessionConfig, type Folder } from '#lib/ipc/sessions.js';
 	import { setActivePage } from '#lib/state/navigation.svelte.js';
 	import { slide } from 'svelte/transition';
-	import { motionMs } from '#lib/motion.js';
+	import { fadeAway, motionMs, MENU_EXIT_MS } from '#lib/motion.js';
 	import { sshConnect, sshDisconnect, sshCancelConnect, sshDetectOs, type JumpHostConnectParams } from '#lib/ipc/ssh.js';
 	import { connectStep } from '#lib/state/connect-stages.svelte.js';
 	// Passwords are now stored encrypted in vault, not in memory cache
@@ -1537,7 +1537,7 @@
 	{/if}
 	{#if contextMenu}
 		<ContextMenuBackdrop onclose={closeContextMenu} />
-		<div class="context-menu pop-in" use:positionMenu={{ x: contextMenu.x, y: contextMenu.y }}>
+		<div class="context-menu pop-in" out:fadeAway|global={{ duration: MENU_EXIT_MS }} use:positionMenu={{ x: contextMenu.x, y: contextMenu.y }}>
 			{#if contextMenu.session}
 				<button class="context-item" onclick={() => { if (contextMenu?.session) handleConnect(contextMenu.session); closeContextMenu(); }} type="button">
 					{t('session.connect')}
