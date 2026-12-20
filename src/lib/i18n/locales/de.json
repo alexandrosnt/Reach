@@ -323,6 +323,7 @@
   "session.invalid_public_key_length": "Ungültiger öffentlicher Schlüssel: muss 32 Bytes sein (X25519)",
   "session.invalid_public_key_base64": "Ungültiger öffentlicher Schlüssel: muss gültiges Base64 sein",
   "monitoring.cpu": "CPU",
+  "monitoring.cpu_temp": "CPU-Temperatur",
   "monitoring.ram": "RAM",
   "monitoring.disk": "Festplatte",
   "monitoring.users": "Benutzer",

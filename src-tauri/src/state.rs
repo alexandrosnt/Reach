@@ -214,6 +214,10 @@ pub struct SystemStats {
     /// Network download bytes per second
     #[serde(default)]
     pub net_down: u64,
+    /// CPU temperature in degrees Celsius, when the server has a sensor
+    /// that can be read.
+    #[serde(default)]
+    pub cpu_temp: Option<f64>,
 }
 
 /// Main application state.

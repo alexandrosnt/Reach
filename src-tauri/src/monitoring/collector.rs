@@ -80,13 +80,40 @@ impl Default for MonitoringCollector {
     }
 }
 
-/// Single command that grabs memory, disk, and users in one shot.
-/// CPU is handled separately with two snapshots.
+/// Prints the CPU sensors it can read, one `<source> <name> <millidegrees>`
+/// line each, for `parse_cpu_temp` to choose from. Run under `sh`, since the
+/// login shell may not be a Bourne shell, and with builtins only, to cost the
+/// server as little as the rest of the poll does. Only CPU drivers and zones
+/// are read: a disk's sensor (drivetemp) can wake the disk up. Before Linux
+/// 3.15 or so a hwmon device kept its files in its `device` directory.
+macro_rules! temps_script {
+    () => {
+        concat!(
+            "for d in /sys/class/hwmon/hwmon*; do ",
+            "[ -r $d/name ] || d=$d/device; ",
+            "{ read -r n < $d/name; } 2>/dev/null || continue; ",
+            "case $n in coretemp|k10temp|k8temp|zenpower|via_cputemp) ;; *) continue ;; esac; ",
+            "for f in $d/temp1_input $d/temp2_input; do ",
+            "{ read -r t < $f; } 2>/dev/null && { echo \"hwmon $n $t\"; break; }; ",
+            "done; ",
+            "done; ",
+            "for z in /sys/class/thermal/thermal_zone*; do ",
+            "{ read -r n < $z/type; } 2>/dev/null || continue; ",
+            "case $n in *pkg*|*cpu*|*CPU*|*soc*|*SOC*|acpitz) ;; *) continue ;; esac; ",
+            "{ read -r t < $z/temp; } 2>/dev/null && echo \"zone $n $t\"; ",
+            "done"
+        )
+    };
+}
+
+/// Single command that grabs memory, disk, users and CPU temperature in one
+/// shot. CPU is handled separately with two snapshots.
 /// Uses `w -hs` (more reliable than `who` on minimal systems), falls back to `who`.
 const STATS_COMMAND: &str = concat!(
     "cat /proc/meminfo 2>/dev/null; echo '===REACH_SEP==='; ",
     "df -P / 2>/dev/null; echo '===REACH_SEP==='; ",
-    "w -hs 2>/dev/null || who 2>/dev/null"
+    "w -hs 2>/dev/null || who 2>/dev/null; echo '===REACH_SEP==='; ",
+    "sh -c '", temps_script!(), "' 2>/dev/null"
 );
 
 /// Read the first "cpu " line from /proc/stat.
@@ -169,6 +196,7 @@ async fn monitoring_loop(
                     .get(2)
                     .map(|s| parse_users(s))
                     .unwrap_or_default();
+                let cpu_temp = sections.get(3).and_then(|s| parse_cpu_temp(s));
 
                 let stats = SystemStats {
                     cpu,
@@ -179,6 +207,7 @@ async fn monitoring_loop(
                     users,
                     net_up,
                     net_down,
+                    cpu_temp,
                 };
 
                 // Store in AppState for polling
@@ -344,6 +373,43 @@ fn parse_users(output: &str) -> Vec<String> {
     users
 }
 
+/// The CPU's temperature in degrees Celsius, from what `temps_script` read.
+/// A CPU driver's own sensor is the best guess (the package, or Tctl on AMD),
+/// then a thermal zone named for the package, the CPU or the SoC (ARM boards
+/// and VMs), and last the ACPI zone, which is often the motherboard. With more
+/// than one of the best kind (two sockets) the hottest counts.
+fn parse_cpu_temp(output: &str) -> Option<f64> {
+    let mut best: Option<(u8, f64)> = None;
+    for line in output.lines() {
+        let mut fields = line.split_whitespace();
+        let (Some(source), Some(name), Some(value)) = (fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
+        let Ok(raw) = value.parse::<f64>() else { continue };
+        let name = name.to_ascii_lowercase();
+        let rank = match source {
+            "hwmon" => 0,
+            "zone" if name.contains("pkg") => 1,
+            "zone" if name.contains("cpu") => 2,
+            "zone" if name.contains("soc") => 3,
+            "zone" if name == "acpitz" => 4,
+            _ => continue,
+        };
+        // Millidegrees, as sysfs gives them, but a few old ARM kernels give
+        // whole degrees. Nothing in a server reads under 1 degree.
+        let celsius = if raw.abs() >= 1000.0 { raw / 1000.0 } else { raw };
+        // A sensor with nothing behind it reads 0 or something absurd.
+        if !(1.0..=150.0).contains(&celsius) {
+            continue;
+        }
+        best = match best {
+            Some((r, t)) if r < rank || (r == rank && t >= celsius) => Some((r, t)),
+            _ => Some((rank, celsius)),
+        };
+    }
+    best.map(|(_, t)| t.round())
+}
 
 // ==================== WSL Monitoring ====================
 
@@ -450,6 +516,7 @@ async fn wsl_monitoring_loop(
                 let disk = sections.get(5).map(|s| parse_disk(s)).unwrap_or(0.0);
                 let users = sections.get(6).map(|s| parse_users(s)).unwrap_or_default();
 
+                // WSL sees no sensors: the host's are Windows's.
                 let stats = SystemStats {
                     cpu,
                     ram,
@@ -459,6 +526,7 @@ async fn wsl_monitoring_loop(
                     users,
                     net_up,
                     net_down,
+                    cpu_temp: None,
                 };
 
                 {
@@ -471,5 +539,48 @@ async fn wsl_monitoring_loop(
         }
 
         tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_cpu_drivers_sensor_wins() {
+        let out = "hwmon coretemp 48000\nzone acpitz 27800\nzone x86_pkg_temp 47000\n";
+        assert_eq!(parse_cpu_temp(out), Some(48.0));
+    }
+
+    #[test]
+    fn the_hottest_socket_counts() {
+        let out = "hwmon coretemp 41000\nhwmon coretemp 56500\n";
+        assert_eq!(parse_cpu_temp(out), Some(57.0));
+    }
+
+    #[test]
+    fn zones_go_by_what_they_measure() {
+        assert_eq!(parse_cpu_temp("zone acpitz 30000\nzone cpu-thermal 61302\n"), Some(61.0));
+        assert_eq!(parse_cpu_temp("zone soc_thermal 52000\nzone cpu0-thermal 49000\n"), Some(49.0));
+        assert_eq!(parse_cpu_temp("zone acpitz 27800\n"), Some(28.0));
+    }
+
+    #[test]
+    fn whole_degrees_and_dead_sensors() {
+        assert_eq!(parse_cpu_temp("zone cpu_thermal 45\n"), Some(45.0));
+        assert_eq!(parse_cpu_temp("zone cpu_thermal 0\nzone acpitz 40000\n"), Some(40.0));
+        assert_eq!(parse_cpu_temp("zone cpu_thermal -273000\n"), None);
+    }
+
+    #[test]
+    fn nothing_readable_is_no_temperature() {
+        assert_eq!(parse_cpu_temp(""), None);
+        assert_eq!(parse_cpu_temp("zone gpu_thermal 50000\nhwmon\ngarbage line here\n"), None);
+    }
+
+    #[test]
+    fn the_script_has_no_single_quote() {
+        // It goes inside sh -c '...'.
+        assert!(!temps_script!().contains('\''));
     }
 }

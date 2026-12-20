@@ -323,6 +323,7 @@
   "session.invalid_public_key_length": "无效的公钥：必须为 32 字节（X25519）",
   "session.invalid_public_key_base64": "无效的公钥：必须是有效的 base64",
   "monitoring.cpu": "CPU",
+  "monitoring.cpu_temp": "CPU 温度",
   "monitoring.ram": "内存",
   "monitoring.disk": "磁盘",
   "monitoring.users": "用户",

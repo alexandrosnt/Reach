@@ -323,6 +323,7 @@
   "session.invalid_public_key_length": "Neplatný veřejný klíč: musí mít 32 bajtů (X25519)",
   "session.invalid_public_key_base64": "Neplatný veřejný klíč: musí jít o platné base64",
   "monitoring.cpu": "CPU",
+  "monitoring.cpu_temp": "Teplota procesoru",
   "monitoring.ram": "RAM",
   "monitoring.disk": "Disk",
   "monitoring.users": "Uživatelé",

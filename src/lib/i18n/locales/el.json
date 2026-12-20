@@ -323,6 +323,7 @@
   "session.invalid_public_key_length": "Μη έγκυρο δημόσιο κλειδί: πρέπει να είναι 32 bytes (X25519)",
   "session.invalid_public_key_base64": "Μη έγκυρο δημόσιο κλειδί: πρέπει να είναι έγκυρο base64",
   "monitoring.cpu": "CPU",
+  "monitoring.cpu_temp": "Θερμοκρασία CPU",
   "monitoring.ram": "RAM",
   "monitoring.disk": "Δίσκος",
   "monitoring.users": "Χρήστες",

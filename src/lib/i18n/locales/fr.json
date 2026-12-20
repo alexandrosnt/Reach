@@ -323,6 +323,7 @@
   "session.invalid_public_key_length": "Cle publique invalide : doit faire 32 octets (X25519)",
   "session.invalid_public_key_base64": "Cle publique invalide : doit etre en base64 valide",
   "monitoring.cpu": "CPU",
+  "monitoring.cpu_temp": "Température du processeur",
   "monitoring.ram": "RAM",
   "monitoring.disk": "Disque",
   "monitoring.users": "Utilisateurs",

@@ -323,6 +323,7 @@
   "session.invalid_public_key_length": "Неверный открытый ключ: нужно 32 байта (X25519)",
   "session.invalid_public_key_base64": "Неверный открытый ключ: нужна корректная запись base64",
   "monitoring.cpu": "CPU",
+  "monitoring.cpu_temp": "Температура процессора",
   "monitoring.ram": "RAM",
   "monitoring.disk": "Disk",
   "monitoring.users": "Users",

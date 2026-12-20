@@ -323,6 +323,7 @@
   "session.invalid_public_key_length": "Chiave pubblica non valida: deve essere di 32 byte (X25519)",
   "session.invalid_public_key_base64": "Chiave pubblica non valida: deve essere in formato base64 valido",
   "monitoring.cpu": "CPU",
+  "monitoring.cpu_temp": "Temperatura della CPU",
   "monitoring.ram": "RAM",
   "monitoring.disk": "Disco",
   "monitoring.users": "Utenti",
