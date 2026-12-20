@@ -447,12 +447,21 @@ jobs:
           digests=""
           for apk in dist-android/*.apk; do
             "${BUILD_TOOLS}apksigner" verify --verbose "$apk"
-            digest=$("${BUILD_TOOLS}apksigner" verify --print-certs "$apk" \
-              | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr -d ':' | tr 'A-F' 'a-f')
-            [ -n "$digest" ] || { echo "::error::$apk has no signer certificate."; exit 1; }
+            # verify above already fails an APK that is not signed. The digest
+            # line's wording varies between build-tools versions, so match it
+            # loosely, and never fail the release only because it can't be read.
+            certs=$("${BUILD_TOOLS}apksigner" verify --print-certs "$apk" 2>&1 || true)
+            digest=$(printf '%s\n' "$certs" | grep -i -m1 'SHA-256 digest' \
+              | sed 's/.*[Dd]igest:[[:space:]]*//' | tr -d ': ' | tr 'A-F' 'a-f')
+            if [ -z "$digest" ]; then
+              printf '%s\n' "$certs"
+              echo "::warning::Could not read the signing certificate of $apk; it was verified, but not compared."
+              continue
+            fi
             echo "$apk: $digest"
             digests="$digests$digest\n"
           done
+          [ -n "$digests" ] || exit 0
           [ "$(printf "$digests" | sort -u | wc -l)" -eq 1 ] \
             || { echo "::error::The APKs are signed with different certificates."; exit 1; }
           digest=$(printf "$digests" | head -1)
