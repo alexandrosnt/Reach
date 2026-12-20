@@ -648,6 +648,7 @@
   "settings.rdp_fs_button": "Vollbild-Schaltfläche",
   "settings.rdp_fs_button_desc": "Zeigt die Vollbild-Schaltfläche über einem Remote-Desktop. Ziehen Sie sie an eine beliebige Stelle, damit sie die Schaltflächen des Remote-Systems nicht verdeckt; sie bleibt dort. Ohne sie schaltet Ctrl+Alt+Enter weiterhin den Vollbildmodus um.",
   "settings.shell_desc": "Shell, die beim Öffnen neuer lokaler Terminals verwendet wird.",
+  "settings.shell_system_default": "Systemstandard",
   "settings.restore_tabs_desc": "Tabs der vorherigen Sitzung beim Start wiederherstellen",
   "settings.minimize_to_tray": "In den Infobereich minimieren",
   "settings.tray_desc": "Im Infobereich weiterlaufen, wenn das Fenster geschlossen wird.",

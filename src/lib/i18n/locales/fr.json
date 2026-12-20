@@ -648,6 +648,7 @@
   "settings.rdp_fs_button": "Bouton Plein écran",
   "settings.rdp_fs_button_desc": "Affiche le bouton Plein écran sur un bureau distant. Faites-le glisser où vous voulez pour libérer les boutons du système distant ; il reste à cet endroit. Sans lui, Ctrl+Alt+Entrée bascule toujours en plein écran.",
   "settings.shell_desc": "Shell utilise lors de l'ouverture de nouveaux terminaux locaux.",
+  "settings.shell_system_default": "Par défaut du système",
   "settings.restore_tabs_desc": "Restaurer les onglets de la session precedente au demarrage",
   "settings.minimize_to_tray": "Reduire dans la zone de notification",
   "settings.tray_desc": "Continuer a fonctionner dans la zone de notification lorsque la fenetre est fermee.",

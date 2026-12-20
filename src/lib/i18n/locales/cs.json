@@ -648,6 +648,7 @@
   "settings.rdp_fs_button": "Tlačítko celé obrazovky",
   "settings.rdp_fs_button_desc": "Zobrazovat nad vzdálenou plochou tlačítko Celá obrazovka. Přetáhněte ho kamkoli, aby nepřekáželo tlačítkům vzdálené plochy; zůstane tam, kam ho umístíte. I bez něj přepíná celou obrazovku Ctrl+Alt+Enter.",
   "settings.shell_desc": "Shell použitý při otevírání nových místních terminálů.",
+  "settings.shell_system_default": "Výchozí systémový",
   "settings.restore_tabs_desc": "Otevřít karty, které byly otevřené při posledním zavření Reach.",
   "settings.minimize_to_tray": "Minimalizovat do oznamovací oblasti",
   "settings.tray_desc": "Po zavření okna běžet dál v oznamovací oblasti.",

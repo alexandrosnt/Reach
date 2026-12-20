@@ -648,6 +648,7 @@
   "settings.rdp_fs_button": "Full screen button",
   "settings.rdp_fs_button_desc": "Show the Full screen button over a remote desktop. Drag it anywhere to keep it clear of the remote's own buttons; it stays where you put it. Without it, Ctrl+Alt+Enter still toggles full screen.",
   "settings.shell_desc": "Shell used when opening new local terminals.",
+  "settings.shell_system_default": "System default",
   "settings.restore_tabs_desc": "Open the tabs you had when Reach last closed.",
   "settings.minimize_to_tray": "Minimize to tray",
   "settings.tray_desc": "Keep running in system tray when window is closed.",

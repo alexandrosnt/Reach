@@ -4,6 +4,8 @@ import * as settingsIpc from '#lib/ipc/settings.js';
 import type { AppSettings } from '#lib/ipc/settings.js';
 import type { SessionLogConfig } from '#lib/ipc/ssh.js';
 import { NEW_FEATURE_IDS } from '#lib/data/whats-new.js';
+import { isWindows } from '#lib/platform.js';
+import { normalizeShell, SYSTEM_SHELL } from '#lib/terminal/shells.js';
 
 export interface Settings {
 	theme: 'dark' | 'light' | 'system';
@@ -16,6 +18,7 @@ export interface Settings {
 	/** Tighter rows (a session on one line): space over air. Text stays its size. */
 	compactLayout: boolean;
 	fontFamily: string;
+	/** A program name ('cmd', 'zsh'), or '' for the system default. See #lib/terminal/shells. */
 	defaultShell: string;
 	openLastSession: boolean;
 	locale: string;
@@ -125,7 +128,7 @@ const defaults: Settings = {
 	uiZoom: 1,
 	compactLayout: false,
 	fontFamily: 'monospace',
-	defaultShell: '/bin/bash',
+	defaultShell: SYSTEM_SHELL,
 	openLastSession: false,
 	locale: 'en',
 	minimizeToTray: false,
@@ -207,6 +210,8 @@ function restoreSaved(parsed: Partial<Settings>): void {
 		const value = saved[key];
 		if (key === 'themeId') {
 			settings.themeId = typeof value === 'string' && value ? value : undefined;
+		} else if (key === 'defaultShell') {
+			settings.defaultShell = normalizeShell(value, isWindows());
 		} else if (key === 'rdpFullscreenButtonAt') {
 			const at = value as { x?: unknown; y?: unknown } | null;
 			settings.rdpFullscreenButtonAt =
@@ -432,7 +437,7 @@ export async function restoreLocalSettingsFromVault(): Promise<void> {
 			changed = true;
 		}
 		if (typeof vaultSettings.defaultShell === 'string') {
-			settings.defaultShell = vaultSettings.defaultShell;
+			settings.defaultShell = normalizeShell(vaultSettings.defaultShell, isWindows());
 			changed = true;
 		}
 		if (typeof vaultSettings.openLastSession === 'boolean') {

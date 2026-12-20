@@ -648,6 +648,7 @@
   "settings.rdp_fs_button": "Кнопка полноэкранного режима",
   "settings.rdp_fs_button_desc": "Показывает кнопку полноэкранного режима поверх удалённого рабочего стола. Перетащите её куда угодно, чтобы она не закрывала кнопки удалённой системы; она останется там, где вы её оставили. Без неё Ctrl+Alt+Enter по-прежнему переключает полноэкранный режим.",
   "settings.shell_desc": "Оболочка для новых локальных терминалов.",
+  "settings.shell_system_default": "Системная по умолчанию",
   "settings.restore_tabs_desc": "Restore tabs from previous session on startup",
   "settings.minimize_to_tray": "Minimize to Tray",
   "settings.tray_desc": "Продолжать работу в системном трее после закрытия окна.",

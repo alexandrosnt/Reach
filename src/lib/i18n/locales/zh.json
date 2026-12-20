@@ -648,6 +648,7 @@
   "settings.rdp_fs_button": "全屏按钮",
   "settings.rdp_fs_button_desc": "在远程桌面上显示全屏按钮。可将其拖到任意位置，避免遮住远程系统自己的按钮；它会停留在您放置的位置。隐藏后，Ctrl+Alt+Enter 仍可切换全屏。",
   "settings.shell_desc": "打开新的本地终端时使用的 Shell。",
+  "settings.shell_system_default": "系统默认",
   "settings.restore_tabs_desc": "启动时恢复上次会话的标签页",
   "settings.minimize_to_tray": "最小化到托盘",
   "settings.tray_desc": "窗口关闭时在系统托盘中继续运行。",

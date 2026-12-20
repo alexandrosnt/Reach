@@ -648,6 +648,7 @@
   "settings.rdp_fs_button": "Botón de pantalla completa",
   "settings.rdp_fs_button_desc": "Muestra el botón de pantalla completa sobre un escritorio remoto. Arrástralo a cualquier sitio para que no tape los botones del sistema remoto; se queda donde lo dejes. Sin él, Ctrl+Alt+Intro sigue alternando la pantalla completa.",
   "settings.shell_desc": "Shell que se usa al abrir nuevas terminales locales.",
+  "settings.shell_system_default": "Predeterminado del sistema",
   "settings.restore_tabs_desc": "Restaurar pestañas de la sesión anterior al inicio",
   "settings.minimize_to_tray": "Minimizar a la bandeja del sistema",
   "settings.tray_desc": "Mantener ejecutándose en la bandeja del sistema cuando se cierra la ventana.",

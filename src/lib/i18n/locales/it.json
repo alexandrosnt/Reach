@@ -648,6 +648,7 @@
   "settings.rdp_fs_button": "Pulsante Schermo intero",
   "settings.rdp_fs_button_desc": "Mostra il pulsante Schermo intero sopra un desktop remoto. Trascinalo dove vuoi per non coprire i pulsanti del sistema remoto; resta dove lo lasci. Senza di esso, Ctrl+Alt+Invio attiva ancora lo schermo intero.",
   "settings.shell_desc": "Shell utilizzata per aprire nuovi terminali locali.",
+  "settings.shell_system_default": "Predefinita di sistema",
   "settings.restore_tabs_desc": "Ripristina le schede della sessione precedente all'avvio",
   "settings.minimize_to_tray": "Riduci nell'Area di Notifica",
   "settings.tray_desc": "Continua l'esecuzione nell'area di notifica quando la finestra viene chiusa.",
