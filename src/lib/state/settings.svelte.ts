@@ -188,6 +188,37 @@ export function updateSetting<K extends keyof Settings>(key: K, value: Settings[
 	saveSettings();
 }
 
+/** Never read back from storage: held in memory only (see the field). */
+const NOT_RESTORED = new Set<keyof Settings>(['pendingTursoApiToken', 'setupComplete']);
+
+/**
+ * Copy every saved setting that still has the type its default has.
+ *
+ * Settings used to be restored one line each, and a setting without its line
+ * was saved but never read back: the chosen theme reset to the default on
+ * every launch (#189), and the paste warning's switch and threshold with it.
+ * A key absent from storage, or of the wrong type, keeps its default.
+ */
+function restoreSaved(parsed: Partial<Settings>): void {
+	const target = settings as unknown as Record<string, unknown>;
+	const saved = parsed as Record<string, unknown>;
+	for (const key of Object.keys(defaults) as (keyof Settings)[]) {
+		if (NOT_RESTORED.has(key) || !(key in saved)) continue;
+		const value = saved[key];
+		if (key === 'themeId') {
+			settings.themeId = typeof value === 'string' && value ? value : undefined;
+		} else if (key === 'rdpFullscreenButtonAt') {
+			const at = value as { x?: unknown; y?: unknown } | null;
+			settings.rdpFullscreenButtonAt =
+				at && typeof at.x === 'number' && typeof at.y === 'number' ? { x: at.x, y: at.y } : null;
+		} else if (Array.isArray(defaults[key])) {
+			if (Array.isArray(value)) target[key] = [...value];
+		} else if (typeof value === typeof defaults[key]) {
+			target[key] = value;
+		}
+	}
+}
+
 export function loadSettings(): void {
 	if (typeof localStorage === 'undefined') return;
 
@@ -214,43 +245,12 @@ export function loadSettings(): void {
 			// Earlier versions wrote the pending Turso token here in the clear; the
 			// next save leaves it out, so save once now to take it off the disk.
 			if (parsed.pendingTursoApiToken) queueMicrotask(saveSettings);
-			settings.theme = parsed.theme ?? defaults.theme;
-			settings.fontSize = parsed.fontSize ?? defaults.fontSize;
-			settings.uiZoom = parsed.uiZoom ?? defaults.uiZoom;
-			settings.compactLayout = parsed.compactLayout ?? defaults.compactLayout;
-			settings.fontFamily = parsed.fontFamily ?? defaults.fontFamily;
-			settings.defaultShell = parsed.defaultShell ?? defaults.defaultShell;
-			settings.openLastSession = parsed.openLastSession ?? defaults.openLastSession;
-			settings.locale = parsed.locale ?? defaults.locale;
-			settings.minimizeToTray = parsed.minimizeToTray ?? defaults.minimizeToTray;
-			settings.startWithSystem = parsed.startWithSystem ?? defaults.startWithSystem;
-			settings.typeShellSetup = parsed.typeShellSetup ?? defaults.typeShellSetup;
-			settings.showLoginMessage = parsed.showLoginMessage ?? defaults.showLoginMessage;
-			settings.sessionLogMode = parsed.sessionLogMode ?? defaults.sessionLogMode;
-			settings.sessionLogFolder = parsed.sessionLogFolder ?? defaults.sessionLogFolder;
-			settings.sessionLogName = parsed.sessionLogName ?? defaults.sessionLogName;
-			settings.sessionLogAppend = parsed.sessionLogAppend ?? defaults.sessionLogAppend;
-			settings.sessionLogHeader = parsed.sessionLogHeader ?? defaults.sessionLogHeader;
-			settings.rdpHardwareRendering = parsed.rdpHardwareRendering ?? defaults.rdpHardwareRendering;
-			settings.rdpGraphicsPipeline = parsed.rdpGraphicsPipeline ?? defaults.rdpGraphicsPipeline;
-			settings.rdpFullscreenButton = parsed.rdpFullscreenButton ?? defaults.rdpFullscreenButton;
-			settings.rdpFullscreenButtonAt = parsed.rdpFullscreenButtonAt ?? defaults.rdpFullscreenButtonAt;
-			settings.pendingTursoOrg = parsed.pendingTursoOrg ?? defaults.pendingTursoOrg;
-			settings.launches = parsed.launches ?? defaults.launches;
-			settings.communityPromptDismissed =
-				parsed.communityPromptDismissed ?? defaults.communityPromptDismissed;
-			settings.communityPromptLastShown =
-				parsed.communityPromptLastShown ?? defaults.communityPromptLastShown;
-			// Absent for anyone upgrading, which is exactly who should see the
-			// badges — so it stays empty rather than being seeded.
-			settings.seenFeatures = parsed.seenFeatures ?? defaults.seenFeatures;
+			restoreSaved(parsed);
 			// A fresh install starts with every DevOps tool off, so Reach opens
 			// as a remote-access app. Anyone upgrading has had Ansible and
 			// OpenTofu in the tab bar all along, and an update should not take
 			// them away, so they keep both until they choose otherwise.
-			settings.devopsTools = parsed.devopsTools ?? ['ansible', 'tofu'];
-			settings.autoLockMinutes = parsed.autoLockMinutes ?? defaults.autoLockMinutes;
-			settings.lockOnSystemLock = parsed.lockOnSystemLock ?? defaults.lockOnSystemLock;
+			if (!Array.isArray(parsed.devopsTools)) settings.devopsTools = ['ansible', 'tofu'];
 			// Migration: existing users who already have localStorage data get setupComplete: true
 			settings.setupComplete = parsed.setupComplete ?? true;
 		}
