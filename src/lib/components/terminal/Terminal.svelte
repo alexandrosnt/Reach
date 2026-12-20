@@ -18,6 +18,7 @@
 	import { shouldRearmIme, nudgeCaret, REARM_SETTLE_MS } from '#lib/terminal/ime.js';
 	import { installWebkitInputFix } from '#lib/terminal/webkit-input-fix.js';
 	import { installCommitOnlyCompositionFix } from '#lib/terminal/commit-only-composition.js';
+	import { keepAtlasInStep, webglWanted } from '#lib/terminal/webgl.js';
 	import { isMobile, isWebKit } from '#lib/platform.js';
 	import { getCurrentWindow } from '@tauri-apps/api/window';
 	import { invoke } from '@tauri-apps/api/core';
@@ -99,9 +100,11 @@
 	 *  the generic `monospace` would name a font called "monospace". */
 	function loadFont(family: string, size: number): Promise<unknown> {
 		const name = family === 'monospace' || family.includes(',') ? family : `"${family}"`;
-		return Promise.all([
-			document.fonts.load(`${size}px ${name}`),
-			document.fonts.load(`bold ${size}px ${name}`)
+		// Not waited on for long: the terminal opens after this, and a load
+		// that never settled would leave it blank for good.
+		return Promise.race([
+			Promise.all([document.fonts.load(`${size}px ${name}`), document.fonts.load(`bold ${size}px ${name}`)]),
+			new Promise((resolve) => setTimeout(resolve, 3000))
 		]);
 	}
 
@@ -380,8 +383,11 @@
 		term.loadAddon(unicode11);
 		term.unicode.activeVersion = '11';
 
-		attachWebgl(term, host);
+		if (webglWanted(untrack(() => getSettings().terminalGpuAcceleration))) attachWebgl(term, host);
 	}
+
+	/** Takes the WebGL renderer out, leaving the DOM one; unset while none is in. */
+	let webglDetach: ((refresh?: boolean) => void) | undefined;
 
 	/**
 	 * The WebGL renderer, with recovery that does not keep the user waiting.
@@ -414,29 +420,51 @@
 			console.warn('[Terminal] WebGL addon unavailable, using the DOM renderer');
 			return;
 		}
-		let replaced = false;
-		const replace = () => {
-			if (replaced) return;
-			replaced = true;
+		let gone = false;
+		let atlasFix: { dispose(): void } | undefined;
+		const detach = (): boolean => {
+			if (gone) return false;
+			gone = true;
 			host.removeEventListener('webglcontextlost', onLost, true);
+			atlasFix?.dispose();
 			try {
 				webgl.dispose();
 			} catch {
 				// already gone
 			}
-			if (attempt < 2) attachWebgl(term, host, attempt + 1);
+			if (webglDetach === stop) webglDetach = undefined;
+			return true;
+		};
+		const redraw = () => {
 			try {
 				term.refresh(0, term.rows - 1);
 			} catch {
 				// terminal may have been disposed mid-frame
 			}
 		};
+		const stop = (refresh = true) => {
+			if (detach() && refresh) redraw();
+		};
+		const replace = () => {
+			if (!detach()) return;
+			if (attempt < 2) attachWebgl(term, host, attempt + 1);
+			redraw();
+		};
 		const onLost = (e: Event) => {
 			if (e.target instanceof HTMLCanvasElement) replace();
 		};
 		host.addEventListener('webglcontextlost', onLost, true);
 		webgl.onContextLoss(replace);
-		term.loadAddon(webgl);
+		atlasFix = keepAtlasInStep(webgl);
+		webglDetach = stop;
+		try {
+			term.loadAddon(webgl);
+		} catch (e) {
+			// An open terminal starts the renderer at once, and a context
+			// that cannot be had throws here; the DOM renderer carries on.
+			console.warn('[Terminal] WebGL renderer failed to start, using the DOM renderer', e);
+			stop();
+		}
 	}
 
 	function sendData(data: number[]): void {
@@ -882,6 +910,7 @@
 			disposeWebkitInputFix = undefined;
 			disposeCommitFix?.();
 			disposeCommitFix = undefined;
+			webglDetach?.(false);
 			clearTimeout(rearmTimer);
 			resizeObserver?.disconnect();
 			term.dispose();
@@ -919,6 +948,18 @@
 		term.options.fontSize = size;
 		term.clearTextureAtlas();
 		safeFitAndResize(term, fit, el);
+	});
+
+	// The renderer setting applies to open terminals at once, both ways.
+	$effect(() => {
+		const wanted = webglWanted(appSettings.terminalGpuAcceleration);
+		const term = terminal;
+		const el = containerEl;
+		if (!term || !el) return;
+		untrack(() => {
+			if (wanted && !webglDetach) attachWebgl(term, el);
+			else if (!wanted && webglDetach) webglDetach();
+		});
 	});
 
 	// Auto-focus xterm AND re-fit when this tab becomes active (Ctrl+Tab, click, sidebar switch).

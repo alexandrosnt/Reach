@@ -6,6 +6,7 @@ import type { SessionLogConfig } from '#lib/ipc/ssh.js';
 import { NEW_FEATURE_IDS } from '#lib/data/whats-new.js';
 import { isWindows } from '#lib/platform.js';
 import { normalizeShell, SYSTEM_SHELL } from '#lib/terminal/shells.js';
+import { GPU_ACCELERATION, type GpuAcceleration } from '#lib/terminal/webgl.js';
 
 export interface Settings {
 	theme: 'dark' | 'light' | 'system';
@@ -20,6 +21,8 @@ export interface Settings {
 	fontFamily: string;
 	/** A program name ('cmd', 'zsh'), or '' for the system default. See #lib/terminal/shells. */
 	defaultShell: string;
+	/** Whether the terminal draws with WebGL. See #lib/terminal/webgl. */
+	terminalGpuAcceleration: GpuAcceleration;
 	openLastSession: boolean;
 	locale: string;
 	minimizeToTray: boolean;
@@ -129,6 +132,7 @@ const defaults: Settings = {
 	compactLayout: false,
 	fontFamily: 'monospace',
 	defaultShell: SYSTEM_SHELL,
+	terminalGpuAcceleration: 'auto',
 	openLastSession: false,
 	locale: 'en',
 	minimizeToTray: false,
@@ -212,6 +216,8 @@ function restoreSaved(parsed: Partial<Settings>): void {
 			settings.themeId = typeof value === 'string' && value ? value : undefined;
 		} else if (key === 'defaultShell') {
 			settings.defaultShell = normalizeShell(value, isWindows());
+		} else if (key === 'terminalGpuAcceleration') {
+			if (GPU_ACCELERATION.includes(value as GpuAcceleration)) settings.terminalGpuAcceleration = value as GpuAcceleration;
 		} else if (key === 'rdpFullscreenButtonAt') {
 			const at = value as { x?: unknown; y?: unknown } | null;
 			settings.rdpFullscreenButtonAt =

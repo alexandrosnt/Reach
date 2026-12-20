@@ -1,5 +1,7 @@
 <script lang="ts">
 	import Toggle from '#lib/components/shared/Toggle.svelte';
+	import Dropdown from '#lib/components/shared/Dropdown.svelte';
+	import type { GpuAcceleration } from '#lib/terminal/webgl.js';
 	import { themeState, applyTheme, loadInstalledThemes, DARK, LIGHT } from '#lib/state/theme.svelte.js';
 	import { onMount } from 'svelte';
 	import { themeFetchRegistry, themeInstall, themeUninstall, type ThemeEntry } from '#lib/ipc/theme.js';
@@ -15,6 +17,12 @@
 	import { open as pickFolder } from '@tauri-apps/plugin-dialog';
 
 	const settings = getSettings();
+
+	const gpuOptions = $derived([
+		{ label: t('settings.gpu_auto'), value: 'auto' },
+		{ label: t('settings.gpu_on'), value: 'on' },
+		{ label: t('settings.gpu_off'), value: 'off' }
+	]);
 	let currentFont = $derived(settings.fontFamily || 'monospace');
 	let currentSize = $derived(settings.fontSize || 14);
 	let uiZoom = $derived(settings.uiZoom || 1);
@@ -409,6 +417,20 @@
 	<div class="font-preview-box">
 		<span class="preview-label">{t('settings.preview')} — {currentFont} @ {currentSize}px</span>
 		<pre class="preview-pre" style="font-family: '{currentFont}', monospace; font-size: {currentSize}px;">{PREVIEW_TEXT}</pre>
+	</div>
+
+	<div class="setting-row">
+		<div class="setting-info">
+			<span class="setting-label">{t('settings.gpu_acceleration')}</span>
+			<span class="setting-description">{t('settings.gpu_acceleration_desc')}</span>
+		</div>
+		<div class="setting-control">
+			<Dropdown
+				options={gpuOptions}
+				selected={settings.terminalGpuAcceleration}
+				onchange={(v) => updateSetting('terminalGpuAcceleration', v as GpuAcceleration)}
+			/>
+		</div>
 	</div>
 
 	<div class="setting-row">
