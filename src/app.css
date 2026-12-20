@@ -74,6 +74,11 @@
   /* Transitions */
   --ease-default: cubic-bezier(0.25, 0.1, 0.25, 1);
   --duration-default: 200ms;
+  /* For anything appearing: quick off the mark, then a long gentle stop, so
+     a dialog or menu is there the moment it is asked for and settles rather
+     than drifting in. CSS's own ease starts slowly, which reads as lag.
+     Exits are in lib/motion.ts. */
+  --ease-enter: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 /* ─── Base Styles ─── */
@@ -195,7 +200,7 @@ select:not([multiple]):disabled {
   border-radius: var(--radius-btn);
   box-shadow: var(--shadow-elevated);
   user-select: none;
-  animation: select-menu-in 120ms var(--ease-default);
+  animation: select-menu-in 120ms var(--ease-enter);
 }
 
 .select-menu-row {
@@ -263,7 +268,7 @@ select:not([multiple]):disabled {
 /* A menu or popover fades in as the select menus do, so every menu in the
  app opens the same way. */
 .pop-in {
-  animation: select-menu-in 120ms var(--ease-default);
+  animation: select-menu-in 120ms var(--ease-enter);
 }
 
 /* Asked for less motion: menus appear, and every transition is instant.

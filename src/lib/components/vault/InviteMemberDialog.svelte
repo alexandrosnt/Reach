@@ -369,7 +369,9 @@ To accept this invite, go to Settings > Vault > Accept Invite and paste the sync
 		border: none;
 		border-radius: 6px;
 		cursor: pointer;
-		transition: all var(--duration-default) var(--ease-default);
+		transition-property: background-color, border-color, color, opacity, transform;
+		transition-duration: var(--duration-default);
+		transition-timing-function: var(--ease-default);
 	}
 
 	.tab:hover {
@@ -454,7 +456,9 @@ To accept this invite, go to Settings > Vault > Accept Invite and paste the sync
 		border-radius: 4px;
 		cursor: pointer;
 		flex-shrink: 0;
-		transition: all var(--duration-default) var(--ease-default);
+		transition-property: background-color, border-color, color, opacity, transform;
+		transition-duration: var(--duration-default);
+		transition-timing-function: var(--ease-default);
 	}
 
 	.copy-btn:hover {
@@ -489,7 +493,9 @@ To accept this invite, go to Settings > Vault > Accept Invite and paste the sync
 		border: 1px solid var(--color-border);
 		border-radius: 6px;
 		cursor: pointer;
-		transition: all var(--duration-default) var(--ease-default);
+		transition-property: background-color, border-color, color, opacity, transform;
+		transition-duration: var(--duration-default);
+		transition-timing-function: var(--ease-default);
 	}
 
 	.role-option:hover:not(:disabled) {
@@ -639,7 +645,9 @@ To accept this invite, go to Settings > Vault > Accept Invite and paste the sync
 		background: transparent;
 		color: var(--color-text-secondary);
 		cursor: pointer;
-		transition: all var(--duration-default) var(--ease-default);
+		transition-property: background-color, border-color, color, opacity, transform;
+		transition-duration: var(--duration-default);
+		transition-timing-function: var(--ease-default);
 	}
 
 	.remove-btn:hover {

@@ -335,7 +335,9 @@
 		background: transparent;
 		color: var(--color-text-secondary);
 		cursor: pointer;
-		transition: all var(--duration-default) var(--ease-default);
+		transition-property: background-color, border-color, color, opacity, transform;
+		transition-duration: var(--duration-default);
+		transition-timing-function: var(--ease-default);
 	}
 
 	.toolbar-btn:hover:not(:disabled) {

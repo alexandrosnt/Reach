@@ -710,7 +710,9 @@
 		background: transparent;
 		color: var(--color-text-secondary);
 		cursor: pointer;
-		transition: all var(--duration-default) var(--ease-default);
+		transition-property: background-color, border-color, color, opacity, transform;
+		transition-duration: var(--duration-default);
+		transition-timing-function: var(--ease-default);
 	}
 
 	.back-btn:hover {
@@ -759,7 +761,9 @@
 		background: transparent;
 		color: var(--color-accent);
 		cursor: pointer;
-		transition: all var(--duration-default) var(--ease-default);
+		transition-property: background-color, border-color, color, opacity, transform;
+		transition-duration: var(--duration-default);
+		transition-timing-function: var(--ease-default);
 	}
 
 	.invite-btn:hover {
@@ -822,7 +826,9 @@
 		background: transparent;
 		color: var(--color-text-secondary);
 		cursor: pointer;
-		transition: all var(--duration-default) var(--ease-default);
+		transition-property: background-color, border-color, color, opacity, transform;
+		transition-duration: var(--duration-default);
+		transition-timing-function: var(--ease-default);
 	}
 
 	.header-btn:hover:not(:disabled) {
@@ -859,7 +865,9 @@
 		border: 1px solid var(--color-accent);
 		border-radius: 6px;
 		cursor: pointer;
-		transition: all var(--duration-default) var(--ease-default);
+		transition-property: background-color, border-color, color, opacity, transform;
+		transition-duration: var(--duration-default);
+		transition-timing-function: var(--ease-default);
 	}
 
 	.create-vault-btn:hover {
@@ -1035,7 +1043,9 @@
 		border: 1px solid var(--color-border);
 		border-radius: 8px;
 		cursor: pointer;
-		transition: all var(--duration-default) var(--ease-default);
+		transition-property: background-color, border-color, color, opacity, transform;
+		transition-duration: var(--duration-default);
+		transition-timing-function: var(--ease-default);
 		color: var(--color-text-secondary);
 	}
 

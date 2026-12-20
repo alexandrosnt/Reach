@@ -35,6 +35,8 @@
 	import { sessionUntrustedSecretRefs, sessionApproveSecretRefs, untrustedRefsFromError, type UntrustedRefs } from '#lib/ipc/sessions.js';
 	import { sessionKind, sessionGet, sessionList, sessionDelete, sessionUpdate, sessionListFolders, sessionCreateFolder, sessionUpdateFolderParent, sessionDeleteFolder, sessionMoveToFolder, sessionRenameFolder, sessionDuplicate, type SessionConfig, type Folder } from '#lib/ipc/sessions.js';
 	import { setActivePage } from '#lib/state/navigation.svelte.js';
+	import { slide } from 'svelte/transition';
+	import { motionMs } from '#lib/motion.js';
 	import { sshConnect, sshDisconnect, sshCancelConnect, sshDetectOs, type JumpHostConnectParams } from '#lib/ipc/ssh.js';
 	import { connectStep } from '#lib/state/connect-stages.svelte.js';
 	// Passwords are now stored encrypted in vault, not in memory cache
@@ -1523,7 +1525,8 @@
 	{#if attempts.length}
 		<ul class="attempts" aria-label={t('session.connecting')}>
 			{#each attempts as attempt (attempt.id)}
-				<li class="attempt">
+				<!-- Global: the last row goes with the list's {#if}, and still slides out. -->
+				<li class="attempt" transition:slide|global={{ duration: motionMs(160) }}>
 					<span class="spinner attempt-spinner" aria-hidden="true"></span>
 					<span class="attempt-name" title={`${attempt.session.username}@${attempt.session.host}:${attempt.session.port}`}>{attempt.session.name}</span>
 					<span class="attempt-step">{attemptStep(attempt.id)}</span>

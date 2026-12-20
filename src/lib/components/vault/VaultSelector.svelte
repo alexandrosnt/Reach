@@ -1013,7 +1013,9 @@ Go to Settings > Sync > Accept Vault Invite`;
 		color: var(--color-text-secondary);
 		cursor: pointer;
 		font-size: 0.8125rem;
-		transition: all 0.15s;
+		transition-property: background-color, border-color, color, opacity, transform;
+		transition-duration: 0.15s;
+		transition-timing-function: ease;
 	}
 
 	.type-btn:hover {
