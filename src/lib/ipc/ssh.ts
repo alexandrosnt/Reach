@@ -153,6 +153,11 @@ export async function sshDisconnect(connectionId: string): Promise<void> {
   return invoke('ssh_disconnect', { connectionId });
 }
 
+/** Call off a connect still being made; one that has finished is closed with sshDisconnect. */
+export async function sshCancelConnect(id: string): Promise<void> {
+  return invoke('ssh_cancel_connect', { id });
+}
+
 export async function sshListConnections(): Promise<ConnectionInfo[]> {
   return invoke<ConnectionInfo[]>('ssh_list_connections');
 }

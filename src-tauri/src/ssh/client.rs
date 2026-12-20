@@ -1969,6 +1969,13 @@ impl ConnectStage {
     }
 }
 
+tokio::task_local! {
+    /// Set by `ssh_connect` around a connect the user can call off. russh asks
+    /// the host-key question on a task of its own, which dropping the connect
+    /// does not stop, so a handler made under this listens for the cancel.
+    pub(crate) static CONNECT_CANCEL: tokio_util::sync::CancellationToken;
+}
+
 #[derive(Debug, Clone)]
 pub struct SshClientHandler {
     host: String,
@@ -1981,11 +1988,14 @@ pub struct SshClientHandler {
     hostkey_update: crate::ssh::hostkey_update::UpdateState,
     /// Reports the host-key step of a connection someone is watching.
     stage: Option<ConnectStage>,
+    /// The connect's cancel (see `CONNECT_CANCEL`).
+    cancel: Option<tokio_util::sync::CancellationToken>,
 }
 
 impl SshClientHandler {
     pub fn new(host: impl Into<String>, port: u16, app_handle: Option<tauri::AppHandle>) -> Self {
-        Self { host: host.into(), port, app_handle, hostkeys: None, forwards: None, dns_match: None, hostkey_update: Default::default(), stage: None }
+        let cancel = CONNECT_CANCEL.try_with(|c| c.clone()).ok();
+        Self { host: host.into(), port, app_handle, hostkeys: None, forwards: None, dns_match: None, hostkey_update: Default::default(), stage: None, cancel }
     }
 
     /// Report the host-key step to the connect dialog (see `ConnectStage`).
@@ -2063,8 +2073,15 @@ impl SshClientHandler {
             return false;
         }
 
-        // No answer is a no.
-        matches!(tokio::time::timeout(std::time::Duration::from_secs(120), rx).await, Ok(Ok(true)))
+        // No answer is a no, and so is a connect called off while asking.
+        let answer = tokio::time::timeout(std::time::Duration::from_secs(120), rx);
+        match &self.cancel {
+            Some(cancel) => tokio::select! {
+                answer = answer => matches!(answer, Ok(Ok(true))),
+                _ = cancel.cancelled() => false,
+            },
+            None => matches!(answer.await, Ok(Ok(true))),
+        }
     }
 }
 

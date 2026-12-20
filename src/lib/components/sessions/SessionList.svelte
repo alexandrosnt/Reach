@@ -35,7 +35,8 @@
 	import { sessionUntrustedSecretRefs, sessionApproveSecretRefs, untrustedRefsFromError, type UntrustedRefs } from '#lib/ipc/sessions.js';
 	import { sessionKind, sessionGet, sessionList, sessionDelete, sessionUpdate, sessionListFolders, sessionCreateFolder, sessionUpdateFolderParent, sessionDeleteFolder, sessionMoveToFolder, sessionRenameFolder, sessionDuplicate, type SessionConfig, type Folder } from '#lib/ipc/sessions.js';
 	import { setActivePage } from '#lib/state/navigation.svelte.js';
-	import { sshConnect, sshDisconnect, sshDetectOs, type JumpHostConnectParams } from '#lib/ipc/ssh.js';
+	import { sshConnect, sshDisconnect, sshCancelConnect, sshDetectOs, type JumpHostConnectParams } from '#lib/ipc/ssh.js';
+	import { connectStep } from '#lib/state/connect-stages.svelte.js';
 	// Passwords are now stored encrypted in vault, not in memory cache
 	import { createTab, updateTabOs } from '#lib/state/tabs.svelte.js';
 	import { getSettings, sessionLogConfig } from '#lib/state/settings.svelte.js';
@@ -749,18 +750,27 @@
 
 	// Password manager entries the user has not approved for a session (see
 	// UntrustedRefsDialog). One question at a time; the connect waits on it.
+	// Connects run side by side, so a question asked while another is open
+	// waits its turn instead of answering the open one.
 	let askedRefs = $state<UntrustedRefs | null>(null);
 	let approvingRefs = $state(false);
 	let approveRefsError = $state<string | undefined>();
 	let answerAsked: ((allowed: boolean) => void) | null = null;
+	const waitingToAsk: { asked: UntrustedRefs; answer: (allowed: boolean) => void }[] = [];
 
 	function askToApprove(asked: UntrustedRefs): Promise<boolean> {
-		answerAsked?.(false);
-		return new Promise((resolve) => {
-			approveRefsError = undefined;
-			askedRefs = asked;
-			answerAsked = resolve;
+		return new Promise((answer) => {
+			waitingToAsk.push({ asked, answer });
+			if (!answerAsked) askNext();
 		});
+	}
+
+	function askNext(): void {
+		const next = waitingToAsk.shift();
+		if (!next) return;
+		approveRefsError = undefined;
+		askedRefs = next.asked;
+		answerAsked = next.answer;
 	}
 
 	function finishAsking(allowed: boolean): void {
@@ -769,6 +779,7 @@
 		askedRefs = null;
 		approveRefsError = undefined;
 		answer?.(allowed);
+		askNext();
 	}
 
 	async function allowAskedRefs(): Promise<void> {
@@ -852,71 +863,128 @@
 			session.auth_method.type === 'Key' &&
 			(!!session.auth_method.key_id || !!session.auth_method.path?.trim());
 
-		// Auto-connect if we have stored credentials OR Agent auth
+		// Auto-connect if we have stored credentials OR Agent auth. It runs in
+		// the background: the prompt opens only if it fails.
 		if (storedPassword || storedPassphrase || passwordRef || passphraseRef || keyReady || session.auth_method.type === 'Agent') {
-			connectSession = session;
-			connectError = undefined;
-			rememberPassword = true;
-			hasSavedPassword = !!storedPassword || !!storedPassphrase || !!passwordRef || !!passphraseRef;
-
-			// With an entry from a password manager the stored plaintext is not
-			// sent: the entry wins (an empty field here means "use the entry").
-			if (session.auth_method.type === 'Password') {
-				connectPassword = passwordRef ? '' : (storedPassword ?? '');
-			} else if (session.auth_method.type === 'Key') {
-				connectKeyPassphrase = passphraseRef ? '' : (storedPassphrase ?? '');
-			}
-
-			await doConnect();
+			void startAttempt(session, {
+				// With an entry from a password manager the stored plaintext is
+				// not sent: the entry wins (an empty field means "use the entry").
+				password: session.auth_method.type === 'Password' && !passwordRef ? (storedPassword ?? '') : '',
+				passphrase: session.auth_method.type === 'Key' && !passphraseRef ? (storedPassphrase ?? '') : '',
+				fallback: false,
+				fallbackPassword: '',
+				remember: true,
+			});
 			return;
 		}
 
 		// Otherwise show the prompt for credentials
+		requestPrompt({ session, input: { password: '', passphrase: '', fallback: false, fallbackPassword: '', remember: false } });
+	}
+
+	/** What the prompt held when Connect was pressed. */
+	interface ConnectInput {
+		password: string;
+		passphrase: string;
+		/** The saved key or agent was refused: log in with `fallbackPassword`. */
+		fallback: boolean;
+		fallbackPassword: string;
+		remember: boolean;
+	}
+
+	/** The prompt for a session: asking for a secret, or saying why it failed. */
+	interface PromptRequest {
+		session: SessionConfig;
+		input: ConnectInput;
+		error?: string;
+		/** The attempt that failed, for the step it broke at. */
+		attemptId?: string;
+	}
+
+	// Connects run in the background, listed under the sessions with their
+	// step, so several can be started at once and the window stays usable.
+	let attempts = $state<{ id: string; session: SessionConfig }[]>([]);
+	const cancelledAttempts = new Set<string>();
+	// Failures waiting while the prompt shows another session.
+	let promptQueue: PromptRequest[] = [];
+
+	function hasSaved(session: SessionConfig): boolean {
+		const a = session.auth_method;
+		if (a.type === 'Password') return !!a.password || !!a.password_ref;
+		if (a.type === 'Key') return !!a.passphrase || !!a.passphrase_ref;
+		return false;
+	}
+
+	function requestPrompt(request: PromptRequest): void {
+		if (connectSession) {
+			promptQueue.push(request);
+			return;
+		}
+		const { session, input } = request;
 		connectSession = session;
-		connectPassword = '';
-		connectKeyPassphrase = '';
+		connectPassword = input.password;
+		connectKeyPassphrase = input.passphrase;
+		passwordFallback = input.fallback;
+		fallbackPassword = input.fallbackPassword;
+		hasSavedPassword = hasSaved(session);
+		rememberPassword = input.remember || hasSavedPassword;
+		connectError = request.error;
+		connectingId = request.attemptId;
+	}
+
+	function closePrompt(): void {
+		connecting = false;
+		connectingId = undefined;
+		connectSession = undefined;
 		connectError = undefined;
-		rememberPassword = false;
-		hasSavedPassword = false;
 		passwordFallback = false;
 		fallbackPassword = '';
+		connectPassword = '';
+		connectKeyPassphrase = '';
+		const next = promptQueue.shift();
+		if (next) requestPrompt(next);
 	}
 
 	async function doConnect(): Promise<void> {
-		if (!connectSession) return;
-		// A new attempt: the last one's steps, and the step it broke at, go.
-		connectingId = undefined;
+		const session = connectSession;
+		if (!session || connecting) return;
 		// Don't submit an empty password while in fallback mode — that just
 		// burns another round-trip with the same failure.
 		if (passwordFallback && !fallbackPassword) {
 			connectError = t('session.password_required');
 			return;
 		}
-		connecting = true;
-		connectError = undefined;
-
-		const session = connectSession;
 
 		if (sessionKind(session) === 'rdp') {
 			const rdpRef = session.auth_method.type === 'Password' && !connectPassword ? (session.auth_method.password_ref ?? null) : null;
 			if (!connectPassword && !rdpRef) {
 				connectError = t('session.password_required');
-				connecting = false;
 				return;
 			}
+			connecting = true;
 			await openRdp(session, connectPassword, rememberPassword, rdpRef);
-			connectSession = undefined;
-			connecting = false;
+			// Unless Cancel closed it meanwhile and the prompt is another's now.
+			if (connectSession === session) closePrompt();
 			return;
 		}
 
+		const input: ConnectInput = {
+			password: connectPassword,
+			passphrase: connectKeyPassphrase,
+			fallback: passwordFallback,
+			fallbackPassword,
+			remember: rememberPassword,
+		};
+		closePrompt();
+		await startAttempt(session, input);
+	}
+
+	async function startAttempt(session: SessionConfig, input: ConnectInput): Promise<void> {
 		const id = crypto.randomUUID();
-		connectingId = id;
+		attempts = [...attempts, { id, session }];
 
 		// If the user is in password-fallback mode, force password auth regardless of saved method.
-		const authType = passwordFallback ? 'Password' : session.auth_method.type;
-
-		const passwordToSave = authType === 'Password' ? (passwordFallback ? fallbackPassword : connectPassword) : connectKeyPassphrase;
+		const authType = input.fallback ? 'Password' : session.auth_method.type;
 
 		// Build jump chain from session config if present
 		const jumpChain: JumpHostConnectParams[] | undefined = session.jump_chain && session.jump_chain.length > 0
@@ -940,14 +1008,14 @@
 			const sessionKeyPath = session.auth_method.type === 'Key' ? session.auth_method.path : undefined;
 			const sessionKeyId = session.auth_method.type === 'Key' ? session.auth_method.key_id : undefined;
 			const passwordToUse = authType === 'Password'
-				? (passwordFallback ? fallbackPassword : connectPassword)
+				? (input.fallback ? input.fallbackPassword : input.password)
 				: undefined;
 			// The session's password manager entries, unless something was typed
 			// in the prompt for this attempt: then that is what the user means.
-			const passwordRef = authType === 'Password' && !passwordFallback && !passwordToUse && session.auth_method.type === 'Password'
+			const passwordRef = authType === 'Password' && !input.fallback && !passwordToUse && session.auth_method.type === 'Password'
 				? (session.auth_method.password_ref ?? undefined)
 				: undefined;
-			const keyPassphraseRef = authType === 'Key' && !connectKeyPassphrase && session.auth_method.type === 'Key'
+			const keyPassphraseRef = authType === 'Key' && !input.passphrase && session.auth_method.type === 'Key'
 				? (session.auth_method.passphrase_ref ?? undefined)
 				: undefined;
 			const connectParams = {
@@ -960,7 +1028,7 @@
 				passwordRef,
 				keyPath: authType === 'Key' && sessionKeyPath ? sessionKeyPath.trim() : undefined,
 				keyId: authType === 'Key' && sessionKeyId ? sessionKeyId : undefined,
-				keyPassphrase: authType === 'Key' && connectKeyPassphrase ? connectKeyPassphrase : undefined,
+				keyPassphrase: authType === 'Key' && input.passphrase ? input.passphrase : undefined,
 				keyPassphraseRef,
 				cols: 80,
 				rows: 24,
@@ -983,13 +1051,16 @@
 				} : undefined,
 			};
 			await sshConnect(connectParams);
+			if (cancelledAttempts.has(id)) {
+				// Called off just as it finished: close what was made.
+				sshDisconnect(id).catch(() => {});
+				return;
+			}
 
 			const tab = createTab('ssh', `${session.username}@${session.host}`, id, session.name, session.detected_os);
 			tab.sshConnectParams = connectParams;
 			addToast(t('session.connected_toast', { name: session.name }), 'success');
-			connectSession = undefined;
-			passwordFallback = false;
-			fallbackPassword = '';
+			if (input.remember && !input.fallback) void rememberTyped(session, input);
 
 			// Detect OS in background and persist to session
 			if (!session.detected_os) {
@@ -1010,32 +1081,67 @@
 				}).catch(() => {});
 			}
 		} catch (err) {
+			if (cancelledAttempts.has(id)) return;
 			// The session's password manager entries are not approved (it
 			// changed since the list was read): ask, below, then try again.
 			untrusted = untrustedRefsFromError(err);
-			const errStr = String(err);
-			if (!untrusted) connectError = errStr;
-			// If the saved auth method got rejected and we haven't already tried the password fallback,
-			// switch the modal to password mode so the user can retry without changing the session.
-			const isAuthRejection = /auth/i.test(errStr) && (
-				/reject/i.test(errStr) || /fail/i.test(errStr) || /denied/i.test(errStr)
-			);
-			// A locked key is not a rejected credential: the server never saw
-			// one. The prompt is already open on the passphrase field, which is
-			// what this needs — offering a password instead would be answering
-			// a question nobody asked.
-			const needsPassphrase = /passphrase/i.test(errStr);
-			if (!untrusted && isAuthRejection && !needsPassphrase && !passwordFallback && session.auth_method.type !== 'Password') {
-				passwordFallback = true;
-				fallbackPassword = '';
+			if (!untrusted) {
+				const errStr = String(err);
+				// If the saved auth method got rejected and we haven't already tried the password fallback,
+				// switch the prompt to password mode so the user can retry without changing the session.
+				const isAuthRejection = /auth/i.test(errStr) && (
+					/reject/i.test(errStr) || /fail/i.test(errStr) || /denied/i.test(errStr)
+				);
+				// A locked key is not a rejected credential: the server never saw
+				// one. The prompt opens on the passphrase field, which is what
+				// this needs — offering a password instead would be answering a
+				// question nobody asked.
+				const needsPassphrase = /passphrase/i.test(errStr);
+				const fallback = !input.fallback && isAuthRejection && !needsPassphrase && session.auth_method.type !== 'Password';
+				requestPrompt({
+					session,
+					input: fallback ? { ...input, fallback: true, fallbackPassword: '' } : input,
+					error: errStr,
+					attemptId: id,
+				});
 			}
 		} finally {
-			connecting = false;
+			attempts = attempts.filter(a => a.id !== id);
+			cancelledAttempts.delete(id);
 		}
-		if (untrusted) {
-			if (await askToApprove(untrusted)) await doConnect();
-			else cancelConnect();
+		if (untrusted && (await askToApprove(untrusted))) await startAttempt(session, input);
+	}
+
+	function cancelAttempt(id: string): void {
+		cancelledAttempts.add(id);
+		attempts = attempts.filter(a => a.id !== id);
+		sshCancelConnect(id).catch(() => {});
+	}
+
+	/**
+	 * Keep what was typed in the prompt, when asked to and it worked. Only
+	 * the secret changes, on the session as stored, as for the OS above.
+	 */
+	async function rememberTyped(session: SessionConfig, input: ConnectInput): Promise<void> {
+		try {
+			const stored = await sessionGet(session.id);
+			const auth = stored.auth_method;
+			if (auth.type === 'Password' && !auth.password_ref && input.password && input.password !== auth.password) {
+				await sessionUpdate({ ...stored, auth_method: { ...auth, password: input.password } });
+			} else if (auth.type === 'Key' && !auth.passphrase_ref && input.passphrase && input.passphrase !== auth.passphrase) {
+				await sessionUpdate({ ...stored, auth_method: { ...auth, passphrase: input.passphrase } });
+			} else {
+				return;
+			}
+			await loadSessions();
+		} catch {
+			// The terminal is open either way; the prompt asks again next time.
 		}
+	}
+
+	function attemptStep(id: string): string {
+		const step = connectStep(id);
+		return step ? t(`connect.step_${step}`) : t('session.connecting');
 	}
 
 	/** The password manager entry the prompt's secret field stands in for, if any. */
@@ -1047,15 +1153,7 @@
 	}
 
 	function cancelConnect(): void {
-		if (connecting && connectingId) {
-			// Try to clean up the in-flight connection on the backend
-			sshDisconnect(connectingId).catch(() => {});
-		}
-		connecting = false;
-		connectingId = undefined;
-		connectSession = undefined;
-		passwordFallback = false;
-		fallbackPassword = '';
+		closePrompt();
 	}
 
 	function handleEdit(session: SessionConfig): void {
@@ -1421,6 +1519,18 @@
 				</div>
 			</div>
 		{/if}
+	{/if}
+	{#if attempts.length}
+		<ul class="attempts" aria-label={t('session.connecting')}>
+			{#each attempts as attempt (attempt.id)}
+				<li class="attempt">
+					<span class="spinner attempt-spinner" aria-hidden="true"></span>
+					<span class="attempt-name" title={`${attempt.session.username}@${attempt.session.host}:${attempt.session.port}`}>{attempt.session.name}</span>
+					<span class="attempt-step">{attemptStep(attempt.id)}</span>
+					<button class="attempt-cancel" type="button" onclick={() => cancelAttempt(attempt.id)} aria-label={t('common.cancel')} title={t('common.cancel')}><svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M1 1l8 8M9 1L1 9" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg></button>
+				</li>
+			{/each}
+		</ul>
 	{/if}
 	{#if contextMenu}
 		<ContextMenuBackdrop onclose={closeContextMenu} />
@@ -2113,6 +2223,74 @@
 	.ungrouped-drop {
 		min-height: 2px;
 		flex-shrink: 0;
+	}
+
+	.attempts {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		flex-shrink: 0;
+		max-height: 132px;
+		margin: 0;
+		padding: 6px 0 0;
+		overflow-y: auto;
+		list-style: none;
+		border-top: 1px solid var(--color-border);
+	}
+
+	.attempt {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-width: 0;
+		padding: 4px 6px;
+		border-radius: 6px;
+		font-size: var(--text-xs);
+		color: var(--color-text-secondary);
+	}
+
+	.attempt .attempt-spinner {
+		flex-shrink: 0;
+		width: 10px;
+		height: 10px;
+		border-width: 1.5px;
+	}
+
+	.attempt-name {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-weight: 500;
+		color: var(--color-text-primary);
+	}
+
+	.attempt-step {
+		flex: 1;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.attempt-cancel {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		flex-shrink: 0;
+		width: 20px;
+		height: 20px;
+		padding: 0;
+		border: none;
+		border-radius: 4px;
+		background: transparent;
+		color: var(--color-text-secondary);
+		cursor: pointer;
+	}
+
+	.attempt-cancel:hover {
+		background-color: var(--color-surface-hover);
+		color: var(--color-text-primary);
 	}
 
 	.sessions-scroll {

@@ -6,7 +6,7 @@
 	import KeyPathInput from '#lib/components/sessions/KeyPathInput.svelte';
 	import KeyPicker from '#lib/components/sessions/KeyPicker.svelte';
 	import ConnectSteps from '#lib/components/sessions/ConnectSteps.svelte';
-	import { sshConnect, type JumpHostConnectParams } from '#lib/ipc/ssh.js';
+	import { sshConnect, sshCancelConnect, sshDisconnect, type JumpHostConnectParams } from '#lib/ipc/ssh.js';
 	import { createTab } from '#lib/state/tabs.svelte.js';
 	import { getSettings, sessionLogConfig } from '#lib/state/settings.svelte.js';
 	import { t } from '#lib/state/i18n.svelte.js';
@@ -52,6 +52,8 @@
 	let error = $state<string | undefined>();
 	/** The connection being made, for its steps (ConnectSteps). */
 	let attemptId = $state<string | undefined>();
+	/** The attempt Cancel called off, which must not open a tab if it finishes anyway. */
+	let cancelledId: string | undefined;
 
 	let port = $derived(parseInt(portStr, 10) || 22);
 
@@ -114,6 +116,10 @@
 				} : undefined,
 			};
 			await sshConnect(connectParams);
+			if (cancelledId === id) {
+				sshDisconnect(id).catch(() => {});
+				return;
+			}
 
 			const tab = createTab('ssh', `${username.trim()}@${host.trim()}`, id);
 			tab.sshConnectParams = connectParams;
@@ -143,16 +149,19 @@
 			error = undefined;
 			open = false;
 		} catch (err) {
-			error = String(err);
+			if (cancelledId !== id) error = String(err);
 		} finally {
-			connecting = false;
+			if (attemptId === id) connecting = false;
 		}
 	}
 
 	function handleClose(): void {
-		if (!connecting) {
-			open = false;
+		if (connecting && attemptId) {
+			cancelledId = attemptId;
+			sshCancelConnect(attemptId).catch(() => {});
+			connecting = false;
 		}
+		open = false;
 	}
 </script>
 
@@ -292,7 +301,7 @@
 	</form>
 
 	{#snippet actions()}
-		<Button variant="secondary" onclick={handleClose} disabled={connecting}>
+		<Button variant="secondary" onclick={handleClose}>
 			{t('common.cancel')}
 		</Button>
 		<Button variant="primary" onclick={handleConnect} disabled={!canConnect}>

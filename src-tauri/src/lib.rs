@@ -375,6 +375,7 @@ pub fn run() {
             // SSH commands
             ssh_connect,
             ssh_disconnect,
+            ssh_cancel_connect,
             ssh_send,
             ssh_ready,
             ssh_hostkey_response,
@@ -789,6 +790,7 @@ pub fn run() {
             // SSH commands
             ssh_connect,
             ssh_disconnect,
+            ssh_cancel_connect,
             ssh_send,
             ssh_ready,
             ssh_hostkey_response,
