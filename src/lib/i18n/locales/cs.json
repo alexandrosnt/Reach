@@ -179,6 +179,8 @@
   "session.edit": "Upravit",
   "session.delete": "Smazat",
   "session.duplicate": "Duplikovat",
+  "session.rename": "Přejmenovat",
+  "session.copy_name": "{{name}} (kopie)",
   "session.new": "Nová relace",
   "session.edit_session": "Upravit relaci",
   "session.name": "Název relace",

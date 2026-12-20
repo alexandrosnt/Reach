@@ -33,7 +33,7 @@
 	import Button from '#lib/components/shared/Button.svelte';
 	import UntrustedRefsDialog from '#lib/components/pwmanager/UntrustedRefsDialog.svelte';
 	import { sessionUntrustedSecretRefs, sessionApproveSecretRefs, untrustedRefsFromError, type UntrustedRefs } from '#lib/ipc/sessions.js';
-	import { sessionKind, sessionGet, sessionList, sessionDelete, sessionUpdate, sessionListFolders, sessionCreateFolder, sessionUpdateFolderParent, sessionDeleteFolder, sessionMoveToFolder, type SessionConfig, type Folder } from '#lib/ipc/sessions.js';
+	import { sessionKind, sessionGet, sessionList, sessionDelete, sessionUpdate, sessionListFolders, sessionCreateFolder, sessionUpdateFolderParent, sessionDeleteFolder, sessionMoveToFolder, sessionRenameFolder, sessionDuplicate, type SessionConfig, type Folder } from '#lib/ipc/sessions.js';
 	import { setActivePage } from '#lib/state/navigation.svelte.js';
 	import { sshConnect, sshDisconnect, sshDetectOs, type JumpHostConnectParams } from '#lib/ipc/ssh.js';
 	// Passwords are now stored encrypted in vault, not in memory cache
@@ -184,6 +184,8 @@
 	let creatingFolder = $state(false);
 	let creatingFolderParentId = $state<string | null>(null);
 	let newFolderName = $state('');
+	let renamingFolderId = $state<string | null>(null);
+	let renameFolderName = $state('');
 
 	// Filter sessions by selected vault, then by search query
 	let filteredSessions = $derived.by(() => {
@@ -526,6 +528,63 @@
 		newFolderName = '';
 		if (session) newFolderFor(targetsOf(session));
 		else creatingFolder = true;
+	}
+
+	function startRenameFolder(folder: Folder): void {
+		closeContextMenu();
+		renamingFolderId = folder.id;
+		renameFolderName = folder.name;
+	}
+
+	async function handleRenameFolder(): Promise<void> {
+		const id = renamingFolderId;
+		const name = renameFolderName.trim();
+		if (!id || !name) return;
+		try {
+			if (name !== folders.find(folder => folder.id === id)?.name) await sessionRenameFolder(id, name);
+			renamingFolderId = null;
+			folders = await sessionListFolders();
+		} catch (err) {
+			addToast(String(err), 'error');
+		}
+	}
+
+	function focusAndSelect(input: HTMLInputElement): void {
+		input.focus();
+		input.select();
+	}
+
+	async function duplicateSession(session: SessionConfig): Promise<void> {
+		closeContextMenu();
+		try {
+			await sessionDuplicate(session.id, t('session.copy_name', { name: session.name }), session.folder_id ?? null);
+		} catch (err) {
+			addToast(String(err), 'error');
+		}
+		await loadSessions();
+	}
+
+	// The folder and everything in it, next to the original. Only the top
+	// folder is named as a copy; what is inside keeps its names.
+	async function duplicateFolder(folder: Folder): Promise<void> {
+		closeContextMenu();
+		const allSessions = sessions;
+		const allFolders = folders;
+		const copyInto = async (source: Folder, name: string, parentId: string | null): Promise<void> => {
+			const copy = await sessionCreateFolder(name, parentId, source.vault_id);
+			for (const session of allSessions.filter(item => item.folder_id === source.id)) {
+				await sessionDuplicate(session.id, session.name, copy.id);
+			}
+			for (const child of allFolders.filter(item => item.parent_id === source.id)) {
+				await copyInto(child, child.name, copy.id);
+			}
+		};
+		try {
+			await copyInto(folder, t('session.copy_name', { name: folder.name }), folder.parent_id);
+		} catch (err) {
+			addToast(String(err), 'error');
+		}
+		await loadSessions();
 	}
 
 	async function moveFolder(folder: Folder, parentId: string | null): Promise<void> {
@@ -1144,13 +1203,21 @@
 	<div class="folder-node" data-folder-id={node.folder.id}>
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
 		<div class="folder-header" class:drop-active={dropTarget === node.folder.id && dragging} data-folder-id={node.folder.id} style:padding-left={`${6 + Math.min(node.depth, 8) * 14}px`} oncontextmenu={(e) => openFolderContextMenu(e, node.folder)}>
-			<button class="folder-toggle" onclick={() => toggleFolder(node.folder.id)} aria-expanded={!collapsedFolders.has(node.folder.id)} title={folderPath(node.folder.id, folders)}>
-				<svg width="10" height="10" viewBox="0 0 10 10" fill="none" class="folder-chevron" class:collapsed={collapsedFolders.has(node.folder.id)}><path d="M3 2l4 3-4 3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
-				<svg width="12" height="12" viewBox="0 0 24 24" fill="none" class="folder-icon"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-				<span class="folder-name">{node.folder.name}</span><span class="folder-count">{node.totalSessions}</span>
-			</button>
-			<button class="folder-menu-btn" onclick={(e) => openFolderMenu(e, node.folder)} aria-label={t('session.move_to_folder')} title={t('session.move_to_folder')}><svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><circle cx="2" cy="6" r="1.2"/><circle cx="6" cy="6" r="1.2"/><circle cx="10" cy="6" r="1.2"/></svg></button>
-			<button class="folder-delete-btn" onclick={() => handleDeleteFolder(node.folder.id)} title={t('common.delete')}><svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M1 1l8 8M9 1L1 9" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg></button>
+			{#if renamingFolderId === node.folder.id}
+				<form class="new-folder-form" onsubmit={(e) => { e.preventDefault(); void handleRenameFolder(); }}>
+					<input class="new-folder-input" type="text" aria-label={t('session.folder_name')} bind:value={renameFolderName} use:focusAndSelect onkeydown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); renamingFolderId = null; } }} />
+					<button class="new-folder-save" type="submit" disabled={!renameFolderName.trim()}>{t('common.save')}</button>
+					<button class="new-folder-cancel" type="button" onclick={() => (renamingFolderId = null)}>{t('common.cancel')}</button>
+				</form>
+			{:else}
+				<button class="folder-toggle" onclick={() => toggleFolder(node.folder.id)} aria-expanded={!collapsedFolders.has(node.folder.id)} title={folderPath(node.folder.id, folders)}>
+					<svg width="10" height="10" viewBox="0 0 10 10" fill="none" class="folder-chevron" class:collapsed={collapsedFolders.has(node.folder.id)}><path d="M3 2l4 3-4 3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+					<svg width="12" height="12" viewBox="0 0 24 24" fill="none" class="folder-icon"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+					<span class="folder-name">{node.folder.name}</span><span class="folder-count">{node.totalSessions}</span>
+				</button>
+				<button class="folder-menu-btn" onclick={(e) => openFolderMenu(e, node.folder)} aria-label={t('session.move_to_folder')} title={t('session.move_to_folder')}><svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><circle cx="2" cy="6" r="1.2"/><circle cx="6" cy="6" r="1.2"/><circle cx="10" cy="6" r="1.2"/></svg></button>
+				<button class="folder-delete-btn" onclick={() => handleDeleteFolder(node.folder.id)} title={t('common.delete')}><svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M1 1l8 8M9 1L1 9" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg></button>
+			{/if}
 		</div>
 		{#if searchQuery.trim() || !collapsedFolders.has(node.folder.id)}
 			{#each node.sessions as session (session.id)}{@render sessionRow(session, node.depth)}{/each}
@@ -1365,6 +1432,9 @@
 				<button class="context-item" onclick={() => { if (contextMenu?.session) handleEdit(contextMenu.session); closeContextMenu(); }} type="button">
 					{t('session.edit')}
 				</button>
+				<button class="context-item" onclick={() => { if (contextMenu?.session) void duplicateSession(contextMenu.session); }} type="button">
+					{t('session.duplicate')}
+				</button>
 				<div class="context-sep"></div>
 				<div class="context-label">{contextMenu.session && selected.has(contextMenu.session.id) && selected.size > 1 ? t('session.move_n_to_folder', { count: String(selected.size) }) : t('session.move_to_folder')}</div>
 				<!-- Scrollable so a large number of folders doesn't make the menu
@@ -1402,6 +1472,8 @@
 				{/if}
 			{:else if contextMenu.folder}
 				<button class="context-item" onclick={() => contextNewFolder(contextMenu?.folder?.id ?? null)} type="button">{t('session.new_folder')}</button>
+				<button class="context-item" onclick={() => { if (contextMenu?.folder) startRenameFolder(contextMenu.folder); }} type="button">{t('session.rename')}</button>
+				<button class="context-item" onclick={() => { if (contextMenu?.folder) void duplicateFolder(contextMenu.folder); }} type="button">{t('session.duplicate')}</button>
 				<div class="context-sep"></div>
 				<div class="context-label">{t('session.move_to_folder')}</div>
 				<div class="context-folders">

@@ -179,6 +179,8 @@
   "session.edit": "编辑",
   "session.delete": "删除",
   "session.duplicate": "复制",
+  "session.rename": "重命名",
+  "session.copy_name": "{{name}}（副本）",
   "session.new": "新建会话",
   "session.edit_session": "编辑会话",
   "session.name": "会话名称",

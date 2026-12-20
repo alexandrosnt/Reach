@@ -271,6 +271,15 @@ export async function sessionDeleteFolder(folderId: string): Promise<void> {
   return invoke('session_delete_folder', { folderId });
 }
 
+export async function sessionRenameFolder(folderId: string, name: string): Promise<void> {
+  return invoke('session_rename_folder', { folderId, name });
+}
+
+/** A copy of the session, in the same vault, under `name` in `folderId`. */
+export async function sessionDuplicate(sessionId: string, name: string, folderId: string | null): Promise<SessionConfig> {
+  return invoke<SessionConfig>('session_duplicate', { sessionId, name, folderId });
+}
+
 export interface ShareResult {
   shareId: string;
   shareUrl: string;

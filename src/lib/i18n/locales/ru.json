@@ -179,6 +179,8 @@
   "session.edit": "Редактировать",
   "session.delete": "Удалить",
   "session.duplicate": "Дублировать",
+  "session.rename": "Переименовать",
+  "session.copy_name": "{{name}} (копия)",
   "session.new": "Новая сессия",
   "session.edit_session": "Редактировать сессию",
   "session.name": "Имя сессии",

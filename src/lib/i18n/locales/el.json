@@ -179,6 +179,8 @@
   "session.edit": "Επεξεργασία",
   "session.delete": "Διαγραφή",
   "session.duplicate": "Αντιγραφή",
+  "session.rename": "Μετονομασία",
+  "session.copy_name": "{{name}} (αντίγραφο)",
   "session.new": "Νέα Συνεδρία",
   "session.edit_session": "Επεξεργασία Συνεδρίας",
   "session.name": "Όνομα Συνεδρίας",

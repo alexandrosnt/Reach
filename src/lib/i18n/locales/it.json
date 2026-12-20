@@ -179,6 +179,8 @@
   "session.edit": "Modifica",
   "session.delete": "Elimina",
   "session.duplicate": "Duplica",
+  "session.rename": "Rinomina",
+  "session.copy_name": "{{name}} (copia)",
   "session.new": "Nuova Sessione",
   "session.edit_session": "Modifica Sessione",
   "session.name": "Nome Sessione",

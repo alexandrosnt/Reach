@@ -1051,6 +1051,101 @@ async fn set_folder_parent(
     Ok(folder)
 }
 
+/// Rename a folder (#196). Only the name changes: the stored folder is read
+/// and written back with every other field as it was.
+#[tauri::command]
+#[tracing::instrument(skip(state, name))]
+pub async fn session_rename_folder(
+    state: State<'_, AppState>,
+    folder_id: String,
+    name: String,
+) -> Result<(), String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("A folder needs a name".to_string());
+    }
+    let manager = state.vault_manager.lock().await;
+    if manager.is_locked() {
+        return Err("Vault is locked".to_string());
+    }
+    let vault_id = find_folder_vault(&manager, &folder_id)
+        .await
+        .ok_or_else(|| format!("Folder not found: {folder_id}"))?;
+    let plaintext = manager.read_secret(&vault_id, &folder_id).await.map_err(|e| e.to_string())?;
+    use secrecy::ExposeSecret;
+    let mut value: serde_json::Value =
+        serde_json::from_slice(plaintext.expose_secret()).map_err(|e| format!("Invalid folder data: {e}"))?;
+    let Some(obj) = value.as_object_mut() else { return Err(format!("Invalid folder data: {folder_id}")) };
+    obj.insert("name".into(), serde_json::Value::String(name.to_string()));
+    let json = serde_json::to_vec(&value).map_err(|e| e.to_string())?;
+    manager
+        .update_secret(&vault_id, &folder_id, SecretBox::new(Box::new(json)))
+        .await
+        .map_err(|e| e.to_string())?;
+    manager.rename_secret(&vault_id, &folder_id, name).await.map_err(|e| e.to_string())?;
+    tracing::info!("Renamed folder: {folder_id}");
+    Ok(())
+}
+
+/// Copy a session under a new id and name (#196), into the vault the
+/// original is in. Approvals are signed over the session's id, so the copy
+/// gets the duplicating person's own, signed again for it, as an edit by
+/// them would keep them; anyone else's stay with the original.
+#[tauri::command]
+#[tracing::instrument(skip(state, name))]
+pub async fn session_duplicate(
+    state: State<'_, AppState>,
+    session_id: String,
+    name: String,
+    folder_id: Option<String>,
+) -> Result<SessionConfig, String> {
+    let manager = state.vault_manager.lock().await;
+    if manager.is_locked() {
+        return Err("Vault is locked".to_string());
+    }
+    let loc = locate_session(&manager, &session_id)
+        .await
+        .ok_or_else(|| format!("Session not found: {session_id}"))?;
+    let mut original = read_session(&manager, &loc.vault_id, &loc.secret_id).await?;
+    open_approvals(&manager, &mut original).await;
+
+    let mut copy = duplicate_of(&original, name, folder_id);
+    seal_approvals(&manager, &mut copy, Some(&original)).await;
+    let json = serde_json::to_string(&copy).map_err(|e| e.to_string())?;
+    manager
+        .create_secret_with_id(
+            &loc.vault_id,
+            &copy.id,
+            &copy.name,
+            SecretCategory::Session,
+            SecretBox::new(Box::new(json.into_bytes())),
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    tracing::info!("Duplicated session {session_id} as {} in vault {}", copy.id, loc.vault_id);
+    open_approvals(&manager, &mut copy).await;
+    Ok(copy)
+}
+
+/// The session as a new one: its own id, the given name and folder, and
+/// only the plain approvals of whoever opened `original`, for sealing.
+fn duplicate_of(original: &SessionConfig, name: String, folder_id: Option<String>) -> SessionConfig {
+    let mut copy = original.clone();
+    copy.id = uuid::Uuid::new_v4().to_string();
+    copy.name = name;
+    copy.folder_id = folder_id;
+    // Signatures over the original's id prove nothing about the copy.
+    if let Some(o) = copy.ssh_options.as_mut() {
+        o.approved_commands.clear();
+        o.accepted_weakenings.clear();
+    }
+    for (_, r) in ref_slots_mut(&mut copy) {
+        r.approvals.clear();
+    }
+    copy
+}
+
 /// Delete a session folder by ID. O(1) delete.
 #[tauri::command]
 #[tracing::instrument(skip(state))]
@@ -1488,6 +1583,35 @@ mod approval_tests {
         pick_all(&mut s);
         seal_for(Some(&ALICE), Some("alice"), &mut s, None, None);
         s
+    }
+
+    #[test]
+    fn a_duplicate_keeps_only_the_duplicators_approvals() {
+        let mut s = sealed_by_alice();
+        let o = s.ssh_options.as_mut().unwrap();
+        o.my_accepted_weakenings = Some(vec!["StrictHostKeyChecking no".into()]);
+        let context = approval_context(&s);
+        s.ssh_options.as_mut().unwrap().seal_for(Some(&ALICE), Some("alice"), &context);
+
+        // Alice duplicates it: the copy is a new session, approved as she had it.
+        let original = read_as(&s, &ALICE, "alice");
+        let mut copy = duplicate_of(&original, "web (copy)".into(), Some("f2".into()));
+        seal_for(Some(&ALICE), Some("alice"), &mut copy, Some(&original), None);
+        assert_ne!(copy.id, s.id);
+        assert_eq!((copy.name.as_str(), copy.folder_id.as_deref()), ("web (copy)", Some("f2")));
+        assert_eq!(copy.host, s.host);
+        let seen = read_as(&copy, &ALICE, "alice");
+        assert!(trusted(&seen).iter().all(|(_, t)| *t));
+        assert_eq!(seen.ssh_options.unwrap().my_accepted_weakenings.unwrap(), ["StrictHostKeyChecking no"]);
+
+        // Bob duplicates it: he had approved nothing, and alice's stay behind.
+        let original = read_as(&s, &BOB, "bob");
+        let mut copy = duplicate_of(&original, "web (copy)".into(), None);
+        seal_for(Some(&BOB), Some("bob"), &mut copy, Some(&original), None);
+        let seen = read_as(&copy, &ALICE, "alice");
+        assert!(trusted(&seen).iter().all(|(_, t)| !*t));
+        assert!(seen.ssh_options.unwrap().my_accepted_weakenings.unwrap().is_empty());
+        assert!(ref_slots(&copy).iter().all(|(_, r)| r.approvals.is_empty()));
     }
 
     #[test]
