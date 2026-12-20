@@ -74,6 +74,7 @@ jobs:
         run: |
           npm run check
           npm run i18n:check
+          npm run webgl-atlas:test
           npm run build
 
       - name: Rust tests

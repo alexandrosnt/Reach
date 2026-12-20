@@ -409,12 +409,12 @@
 		border-radius: 6px;
 		font-size: 0.75rem;
 		font-weight: 500;
-		background-color: rgba(255, 69, 58, 0.12);
+		background-color: color-mix(in srgb, var(--color-danger) 12%, transparent);
 		color: var(--color-danger);
 	}
 
 	.status-badge.set {
-		background-color: rgba(48, 209, 88, 0.12);
+		background-color: color-mix(in srgb, var(--color-success) 12%, transparent);
 		color: var(--color-success);
 	}
 
@@ -426,12 +426,12 @@
 		border-radius: 6px;
 		font-size: 0.75rem;
 		font-weight: 500;
-		background-color: rgba(255, 214, 10, 0.12);
+		background-color: color-mix(in srgb, var(--color-warning) 12%, transparent);
 		color: var(--color-warning);
 	}
 
 	.lock-badge.locked {
-		background-color: rgba(48, 209, 88, 0.12);
+		background-color: color-mix(in srgb, var(--color-success) 12%, transparent);
 		color: var(--color-success);
 	}
 

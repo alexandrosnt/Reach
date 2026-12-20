@@ -149,7 +149,7 @@
 		width: 56px;
 		height: 56px;
 		border-radius: 14px;
-		background: rgba(10, 132, 255, 0.1);
+		background: color-mix(in srgb, var(--color-accent) 10%, transparent);
 	}
 
 	.title {
@@ -168,7 +168,7 @@
 		font-size: 0.75rem;
 		font-weight: 500;
 		color: var(--color-accent, var(--color-accent));
-		background: rgba(10, 132, 255, 0.12);
+		background: color-mix(in srgb, var(--color-accent) 12%, transparent);
 		letter-spacing: 0.01em;
 	}
 
@@ -253,8 +253,8 @@
 		margin: 0 24px 16px;
 		padding: 10px 12px;
 		border-radius: 8px;
-		background: rgba(255, 69, 58, 0.08);
-		border: 1px solid rgba(255, 69, 58, 0.15);
+		background: color-mix(in srgb, var(--color-danger) 8%, transparent);
+		border: 1px solid color-mix(in srgb, var(--color-danger) 15%, transparent);
 		font-size: 0.8125rem;
 		color: var(--color-danger, var(--color-danger));
 		line-height: 1.4;

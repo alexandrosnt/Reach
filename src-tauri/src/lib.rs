@@ -375,6 +375,7 @@ pub fn run() {
             // SSH commands
             ssh_connect,
             ssh_disconnect,
+            ssh_cancel_connect,
             ssh_send,
             ssh_ready,
             ssh_hostkey_response,
@@ -479,6 +480,8 @@ pub fn run() {
             session_list_folders,
             session_create_folder,
             session_update_folder_parent,
+            session_rename_folder,
+            session_duplicate,
             session_delete_folder,
             session_share,
             // Tunnel commands
@@ -787,6 +790,7 @@ pub fn run() {
             // SSH commands
             ssh_connect,
             ssh_disconnect,
+            ssh_cancel_connect,
             ssh_send,
             ssh_ready,
             ssh_hostkey_response,
@@ -891,6 +895,8 @@ pub fn run() {
             session_list_folders,
             session_create_folder,
             session_update_folder_parent,
+            session_rename_folder,
+            session_duplicate,
             session_delete_folder,
             session_share,
             // Tunnel commands

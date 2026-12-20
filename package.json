@@ -29,11 +29,13 @@
     "split:test": "node scripts/split-test.mjs",
     "webkit:test": "node --import ./scripts/resolve-lib.mjs scripts/webkit-input-test.mjs",
     "webkit:live": "node scripts/webkit-live-test.mjs",
+    "ime-commit:test": "node --import ./scripts/resolve-lib.mjs scripts/ime-commit-test.mjs",
     "archive:test": "node --import ./scripts/resolve-lib.mjs scripts/archive-progress-test.mjs",
     "drag:test": "node --import ./scripts/resolve-lib.mjs scripts/drag-out-test.mjs",
     "tofu:test": "node scripts/tofu-json-test.mjs",
     "ansible:test": "node scripts/ansible-recap-test.mjs && node scripts/ansible-sessions-test.mjs",
-    "session-folders:test": "node --import ./scripts/resolve-lib.mjs scripts/session-folders-test.mjs"
+    "session-folders:test": "node --import ./scripts/resolve-lib.mjs scripts/session-folders-test.mjs",
+    "webgl-atlas:test": "node scripts/webgl-atlas-test.mjs"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",

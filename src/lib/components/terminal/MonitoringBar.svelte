@@ -39,6 +39,16 @@
 		return 'var(--color-success)';
 	});
 
+	let cpuTemp = $derived(stats?.cpuTemp ?? null);
+
+	// Most CPUs throttle somewhere past 85 degrees, a Raspberry Pi at 80.
+	let tempColor = $derived.by(() => {
+		if (cpuTemp === null) return 'var(--color-text-secondary)';
+		if (cpuTemp >= 85) return 'var(--color-danger)';
+		if (cpuTemp >= 70) return 'var(--color-warning)';
+		return 'var(--color-text-secondary)';
+	});
+
 	let ramPercent = $derived(stats && stats.ramTotal > 0 ? Math.round((stats.ramUsed / stats.ramTotal) * 100) : 0);
 
 	let ramColor = $derived.by(() => {
@@ -117,6 +127,9 @@
 				></div>
 			</div>
 			<span class="gauge-value" style="color:{cpuColor}">{stats.cpu}%</span>
+			{#if cpuTemp !== null}
+				<span class="temp" style="color:{tempColor}" title={t('monitoring.cpu_temp')} aria-label={`${t('monitoring.cpu_temp')}: ${cpuTemp}°C`}>{cpuTemp}°C</span>
+			{/if}
 		</div>
 
 		<div class="gauge">
@@ -252,6 +265,14 @@
 		font-family: var(--font-mono);
 		min-width: 32px;
 		text-align: right;
+		flex-shrink: 0;
+	}
+
+	.temp {
+		font-size: 11px;
+		line-height: 1;
+		font-family: var(--font-mono);
+		font-variant-numeric: tabular-nums;
 		flex-shrink: 0;
 	}
 

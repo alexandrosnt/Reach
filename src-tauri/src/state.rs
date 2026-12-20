@@ -214,6 +214,10 @@ pub struct SystemStats {
     /// Network download bytes per second
     #[serde(default)]
     pub net_down: u64,
+    /// CPU temperature in degrees Celsius, when the server has a sensor
+    /// that can be read.
+    #[serde(default)]
+    pub cpu_temp: Option<f64>,
 }
 
 /// Main application state.
@@ -262,6 +266,9 @@ pub struct AppState {
     /// Uploads and downloads in flight, by transfer id: whose connection
     /// they run on and how to stop them.
     pub transfers: Arc<std::sync::Mutex<HashMap<String, (String, crate::sftp::transfer::CancellationToken)>>>,
+    /// SSH connects still being made, by connection id, and how to call
+    /// one off (`ssh_cancel_connect`).
+    pub connecting: Arc<std::sync::Mutex<HashMap<String, tokio_util::sync::CancellationToken>>>,
 }
 
 impl AppState {
@@ -301,6 +308,7 @@ impl AppState {
             mcp: Arc::new(McpState::default()),
             share: Arc::new(RwLock::new(crate::share::ShareConfig::default())),
             transfers: Arc::new(std::sync::Mutex::new(HashMap::new())),
+            connecting: Arc::new(std::sync::Mutex::new(HashMap::new())),
         }
     }
 }

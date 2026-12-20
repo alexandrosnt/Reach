@@ -342,8 +342,8 @@
 		padding: 8px 12px;
 		font-size: 0.75rem;
 		color: var(--color-danger);
-		background-color: rgba(255, 69, 58, 0.08);
-		border: 1px solid rgba(255, 69, 58, 0.2);
+		background-color: color-mix(in srgb, var(--color-danger) 8%, transparent);
+		border: 1px solid color-mix(in srgb, var(--color-danger) 20%, transparent);
 		border-radius: var(--radius-btn);
 	}
 

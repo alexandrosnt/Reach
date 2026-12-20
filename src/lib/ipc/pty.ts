@@ -6,11 +6,15 @@ export async function ptySpawn(
 	cols?: number,
 	rows?: number,
 	/** Arguments for `shell`, each one word; no shell parses them. */
-	args?: string[]
+	args?: string[],
+	/** The shell chosen in Settings, used when `shell` is not given. One
+	 *  this machine does not have gives the system default instead. */
+	preferred?: string
 ): Promise<string> {
 	return invoke<string>('pty_spawn', {
 		id,
 		shell: shell ?? null,
+		preferred: preferred || null,
 		args: args ?? null,
 		cols: cols ?? 80,
 		rows: rows ?? 24

@@ -876,8 +876,8 @@
 		padding: 8px 12px;
 		font-size: 0.8125rem;
 		color: var(--color-danger);
-		background-color: rgba(255, 69, 58, 0.08);
-		border: 1px solid rgba(255, 69, 58, 0.2);
+		background-color: color-mix(in srgb, var(--color-danger) 8%, transparent);
+		border: 1px solid color-mix(in srgb, var(--color-danger) 20%, transparent);
 		border-radius: var(--radius-btn);
 	}
 
@@ -1059,13 +1059,13 @@
 		font-size: 0.6875rem;
 		color: var(--color-danger);
 		background: transparent;
-		border: 1px solid rgba(255, 69, 58, 0.3);
+		border: 1px solid color-mix(in srgb, var(--color-danger) 30%, transparent);
 		border-radius: 4px;
 		cursor: pointer;
 	}
 
 	.jump-hop-remove:hover:not(:disabled) {
-		background-color: rgba(255, 69, 58, 0.08);
+		background-color: color-mix(in srgb, var(--color-danger) 8%, transparent);
 	}
 
 	.jump-hop-remove:disabled {

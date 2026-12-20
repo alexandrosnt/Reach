@@ -194,10 +194,19 @@ pub async fn ssh_connect(
     key_passphrase_ref: Option<crate::pwmanager::SecretRef>,
     session_id: Option<String>,
 ) -> Result<String, String> {
+    // A connect can be called off until it is registered: it is dropped
+    // wherever it got to, which withdraws any prompt it had open and closes
+    // what it had opened. Once registered it is a connection like any other,
+    // for ssh_disconnect.
+    let cancel = tokio_util::sync::CancellationToken::new();
+    if let Ok(mut map) = state.connecting.lock() {
+        map.insert(id.clone(), cancel.clone());
+    }
+    let _listed = Connecting { map: state.connecting.clone(), id: id.clone() };
     // Boxed: Tauri builds a command's future on the main thread and passes it
     // by value before spawning it, and the main thread's stack is small
     // (1 MB on Windows). Only a pointer is left there this way.
-    Box::pin(async move {
+    let attempt = Box::pin(async move {
         // Only the approvals of the person connecting count: a session synced
         // from a vault others can write to cannot approve its own commands.
         let mut ssh_options = ssh_options.map(|o| o.effective());
@@ -385,8 +394,44 @@ pub async fn ssh_connect(
         });
 
         Ok(connection_id)
-    })
-    .await
+    });
+    // Under CONNECT_CANCEL, so a host-key question this connect asks (on
+    // russh's own task) is withdrawn with it.
+    let attempt = crate::ssh::client::CONNECT_CANCEL.scope(cancel.clone(), attempt);
+    tokio::select! {
+        done = attempt => done,
+        _ = cancel.cancelled() => {
+            tracing::info!("ssh_connect cancelled before it finished");
+            Err(CONNECT_CANCELLED.to_string())
+        }
+    }
+}
+
+/// What a connect called off with `ssh_cancel_connect` fails with.
+const CONNECT_CANCELLED: &str = "Connection cancelled";
+
+/// Keeps a connect listed in `AppState::connecting` for as long as it runs.
+struct Connecting {
+    map: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, tokio_util::sync::CancellationToken>>>,
+    id: String,
+}
+
+impl Drop for Connecting {
+    fn drop(&mut self) {
+        if let Ok(mut map) = self.map.lock() {
+            map.remove(&self.id);
+        }
+    }
+}
+
+/// Call off a connect still in progress. Does nothing once it has finished:
+/// a connection made by then is closed with ssh_disconnect.
+#[tauri::command]
+pub fn ssh_cancel_connect(state: tauri::State<'_, AppState>, id: String) {
+    let token = state.connecting.lock().ok().and_then(|map| map.get(&id).cloned());
+    if let Some(token) = token {
+        token.cancel();
+    }
 }
 
 #[tauri::command]

@@ -7,6 +7,8 @@ export interface SystemStats {
 	users: string[];
 	netUp: number;
 	netDown: number;
+	/** Degrees Celsius; null when the server has no sensor to read. */
+	cpuTemp?: number | null;
 }
 
 // Use a plain reactive object for better Svelte 5 $derived tracking

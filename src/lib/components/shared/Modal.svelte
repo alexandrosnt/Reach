@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { t } from '#lib/state/i18n.svelte.js';
+	import { fadeAway, settleAway } from '#lib/motion.js';
 
 	interface Props {
 		open: boolean;
@@ -63,8 +64,8 @@
 </script>
 
 {#if open}
-	<div class="backdrop glass" style:z-index={zIndex}>
-		<div class="modal" role="dialog" aria-modal="true" aria-label={title || t('common.close_dialog')} style:max-width={maxWidth} style:height={height}>
+	<div class="backdrop glass" style:z-index={zIndex} out:fadeAway|global>
+		<div class="modal" out:settleAway|global role="dialog" aria-modal="true" aria-label={title || t('common.close_dialog')} style:max-width={maxWidth} style:height={height}>
 			{#if title}
 				<header class="modal-header">
 					<h2 class="modal-title">{title}</h2>
@@ -99,7 +100,7 @@
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		animation: fadeIn var(--duration-default) var(--ease-default);
+		animation: fadeIn var(--duration-default) var(--ease-enter);
 	}
 
 	.modal {
@@ -116,7 +117,7 @@
 		display: flex;
 		flex-direction: column;
 		overflow: hidden;
-		animation: scaleIn var(--duration-default) var(--ease-default);
+		animation: scaleIn var(--duration-default) var(--ease-enter);
 	}
 
 	.modal-header {
@@ -188,7 +189,7 @@
 	@keyframes scaleIn {
 		from {
 			opacity: 0;
-			transform: scale(0.95);
+			transform: scale(0.96);
 		}
 		to {
 			opacity: 1;

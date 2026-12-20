@@ -1126,6 +1126,21 @@ impl<H: Handler> Handle<H> {
         Ok(())
     }
 
+    /// Reach: queue a ping and return the receiver for its pong, without
+    /// waiting for it. The reply is matched like send_ping's, so later global
+    /// requests stay paired with their own replies. Lets a caller holding a
+    /// lock on the handle drop it before the round trip.
+    pub async fn start_ping(&self) -> Result<oneshot::Receiver<()>, Error> {
+        let (sender, receiver) = oneshot::channel();
+        self.sender
+            .send(Msg::Ping {
+                reply_channel: sender,
+            })
+            .await
+            .map_err(|_| Error::SendError)?;
+        Ok(receiver)
+    }
+
     /// Send a no-more-sessions request to the remote peer.
     pub async fn no_more_sessions(&self, want_reply: bool) -> Result<(), Error> {
         self.sender

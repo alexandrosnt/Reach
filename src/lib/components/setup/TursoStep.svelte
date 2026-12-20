@@ -145,7 +145,7 @@
 
 	.mode-card.selected {
 		border-color: var(--color-accent);
-		background: rgba(10, 132, 255, 0.08);
+		background: color-mix(in srgb, var(--color-accent) 8%, transparent);
 	}
 
 	.mode-icon {

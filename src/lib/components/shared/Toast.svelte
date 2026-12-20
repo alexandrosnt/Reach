@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { getToasts, dismissToast, type ToastType } from '#lib/state/toasts.svelte.js';
 	import { t } from '#lib/state/i18n.svelte.js';
+	import { flip } from 'svelte/animate';
+	import { cubicOut } from 'svelte/easing';
+	import { motionMs } from '#lib/motion.js';
 
 	let toasts = $derived(getToasts());
 
@@ -15,7 +18,9 @@
 {#if toasts.length > 0}
 	<div class="toast-container">
 		{#each toasts as toast (toast.id)}
+			<!-- The others close the gap a dismissed toast leaves, rather than jump. -->
 			<div
+				animate:flip={{ duration: motionMs(200), easing: cubicOut }}
 				class="toast"
 				class:dismissing={toast.dismissing}
 				class:detailed={toast.type === 'error' || toast.type === 'warning'}
@@ -66,7 +71,7 @@
 		   lets the text wrap; the radius drops because a 20px pill looks broken
 		   once it is more than one line tall. */
 		box-shadow: var(--shadow-elevated);
-		animation: slideDown 250ms var(--ease-default) forwards;
+		animation: slideDown 250ms var(--ease-enter) forwards;
 	}
 
 	.toast.detailed {
