@@ -348,22 +348,22 @@
 	}
 
 	.badge-create {
-		background: rgba(48, 209, 88, 0.12);
+		background: color-mix(in srgb, var(--color-success) 12%, transparent);
 		color: var(--color-success);
 	}
 
 	.badge-update {
-		background: rgba(255, 214, 10, 0.12);
+		background: color-mix(in srgb, var(--color-warning) 12%, transparent);
 		color: var(--color-warning);
 	}
 
 	.badge-delete {
-		background: rgba(255, 69, 58, 0.12);
+		background: color-mix(in srgb, var(--color-danger) 12%, transparent);
 		color: var(--color-danger);
 	}
 
 	.badge-replace {
-		background: rgba(10, 132, 255, 0.12);
+		background: color-mix(in srgb, var(--color-accent) 12%, transparent);
 		color: var(--color-accent);
 	}
 
@@ -456,22 +456,22 @@
 	}
 
 	.action-badge.action-create {
-		background: rgba(48, 209, 88, 0.12);
+		background: color-mix(in srgb, var(--color-success) 12%, transparent);
 		color: var(--color-success);
 	}
 
 	.action-badge.action-update {
-		background: rgba(255, 214, 10, 0.12);
+		background: color-mix(in srgb, var(--color-warning) 12%, transparent);
 		color: var(--color-warning);
 	}
 
 	.action-badge.action-delete {
-		background: rgba(255, 69, 58, 0.12);
+		background: color-mix(in srgb, var(--color-danger) 12%, transparent);
 		color: var(--color-danger);
 	}
 
 	.action-badge.action-replace {
-		background: rgba(10, 132, 255, 0.12);
+		background: color-mix(in srgb, var(--color-accent) 12%, transparent);
 		color: var(--color-accent);
 	}
 

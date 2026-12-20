@@ -677,7 +677,7 @@
 		padding: 8px 10px;
 		font-size: 0.6875rem;
 		color: var(--color-danger);
-		background-color: rgba(255, 69, 58, 0.08);
+		background-color: color-mix(in srgb, var(--color-danger) 8%, transparent);
 		border-radius: 6px;
 		text-align: left;
 	}
@@ -732,7 +732,7 @@
 	}
 
 	.vault-info.shared {
-		color: #10b981;
+		color: var(--color-success);
 	}
 
 	.vault-name {
@@ -746,7 +746,7 @@
 	}
 
 	.vault-info.shared .vault-name {
-		color: #10b981;
+		color: var(--color-success);
 	}
 
 	.invite-btn {
@@ -767,7 +767,7 @@
 	}
 
 	.invite-btn:hover {
-		background-color: rgba(10, 132, 255, 0.1);
+		background-color: color-mix(in srgb, var(--color-accent) 10%, transparent);
 	}
 
 	.secret-list-container {
@@ -871,7 +871,7 @@
 	}
 
 	.create-vault-btn:hover {
-		background-color: rgba(10, 132, 255, 0.1);
+		background-color: color-mix(in srgb, var(--color-accent) 10%, transparent);
 	}
 
 	.create-vault-btn:active {
@@ -945,7 +945,7 @@
 	}
 
 	.row.shared {
-		color: #10b981;
+		color: var(--color-success);
 	}
 
 	.row.shared:hover {
@@ -982,7 +982,7 @@
 		padding: 1px 6px;
 		border-radius: 8px;
 		background: rgba(16, 185, 129, 0.18);
-		color: #10b981;
+		color: var(--color-success);
 	}
 
 	.dot {
@@ -1055,7 +1055,7 @@
 	}
 
 	.type-option.active {
-		background-color: rgba(10, 132, 255, 0.08);
+		background-color: color-mix(in srgb, var(--color-accent) 8%, transparent);
 		border-color: var(--color-accent);
 		color: var(--color-accent);
 	}
@@ -1128,8 +1128,8 @@
 		flex-direction: column;
 		gap: 6px;
 		padding: 10px 12px;
-		background-color: rgba(48, 209, 88, 0.06);
-		border: 1px solid rgba(48, 209, 88, 0.2);
+		background-color: color-mix(in srgb, var(--color-success) 6%, transparent);
+		border: 1px solid color-mix(in srgb, var(--color-success) 20%, transparent);
 		border-radius: 8px;
 	}
 
@@ -1157,7 +1157,7 @@
 		font-weight: 500;
 		color: var(--color-warning);
 		padding: 8px 10px;
-		background: rgba(255, 214, 10, 0.08);
+		background: color-mix(in srgb, var(--color-warning) 8%, transparent);
 		border-radius: 6px;
 	}
 </style>

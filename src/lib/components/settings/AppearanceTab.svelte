@@ -837,7 +837,7 @@
 	}
 
 	.theme-card:hover { background-color: var(--color-surface-hover); }
-	.theme-card.active { border-color: var(--color-accent); background-color: rgba(10, 132, 255, 0.08); }
+	.theme-card.active { border-color: var(--color-accent); background-color: color-mix(in srgb, var(--color-accent) 8%, transparent); }
 
 	.theme-preview {
 		position: relative;
@@ -958,7 +958,7 @@
 		transition: background-color 0.1s ease;
 	}
 	.font-option:hover { background-color: var(--color-surface-hover); }
-	.font-option.active { background-color: rgba(10, 132, 255, 0.12); color: var(--color-accent); }
+	.font-option.active { background-color: color-mix(in srgb, var(--color-accent) 12%, transparent); color: var(--color-accent); }
 
 	/* Preview box */
 	.font-preview-box {

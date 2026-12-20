@@ -2128,7 +2128,7 @@
 	}
 
 	.folder-delete-btn:hover {
-		background: rgba(255, 69, 58, 0.12);
+		background: color-mix(in srgb, var(--color-danger) 12%, transparent);
 		color: var(--color-danger);
 	}
 
@@ -2184,7 +2184,7 @@
 	}
 
 	.context-danger:hover {
-		background-color: rgba(255, 69, 58, 0.12);
+		background-color: color-mix(in srgb, var(--color-danger) 12%, transparent);
 	}
 
 	.context-label {
@@ -2365,8 +2365,8 @@
 		align-items: center;
 		gap: 6px;
 		padding: 6px 8px;
-		background-color: rgba(255, 69, 58, 0.06);
-		border: 1px solid rgba(255, 69, 58, 0.15);
+		background-color: color-mix(in srgb, var(--color-danger) 6%, transparent);
+		border: 1px solid color-mix(in srgb, var(--color-danger) 15%, transparent);
 		border-radius: var(--radius-card, 8px);
 	}
 
@@ -2524,8 +2524,8 @@
 		padding: 6px 10px;
 		font-size: var(--text-sm);
 		color: var(--color-text-secondary);
-		background-color: rgba(10, 132, 255, 0.08);
-		border: 1px solid rgba(10, 132, 255, 0.2);
+		background-color: color-mix(in srgb, var(--color-accent) 8%, transparent);
+		border: 1px solid color-mix(in srgb, var(--color-accent) 20%, transparent);
 		border-radius: 4px;
 		line-height: 1.4;
 	}
@@ -2534,7 +2534,7 @@
 		padding: 6px 10px;
 		font-size: var(--text-sm);
 		color: var(--color-danger);
-		background-color: rgba(255, 69, 58, 0.08);
+		background-color: color-mix(in srgb, var(--color-danger) 8%, transparent);
 		border-radius: 4px;
 	}
 

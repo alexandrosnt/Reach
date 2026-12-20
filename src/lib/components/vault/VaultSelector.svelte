@@ -636,7 +636,7 @@ Go to Settings > Sync > Accept Vault Invite`;
 	}
 
 	.trigger.shared {
-		color: #10b981;
+		color: var(--color-success);
 	}
 
 	.trigger-text {
@@ -657,7 +657,7 @@ Go to Settings > Sync > Accept Vault Invite`;
 	}
 
 	.trigger.shared .trigger-name {
-		color: #10b981;
+		color: var(--color-success);
 	}
 
 	.trigger-meta {
@@ -772,7 +772,7 @@ Go to Settings > Sync > Accept Vault Invite`;
 	}
 
 	.opt.shared {
-		color: #10b981;
+		color: var(--color-success);
 	}
 
 
@@ -810,7 +810,7 @@ Go to Settings > Sync > Accept Vault Invite`;
 		padding: 1px 6px;
 		border-radius: 8px;
 		background: rgba(16, 185, 129, 0.18);
-		color: #10b981;
+		color: var(--color-success);
 	}
 
 	/* Invite and delete, exactly as a session card does connect/edit/delete:

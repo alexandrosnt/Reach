@@ -462,7 +462,7 @@ To accept this invite, go to Settings > Vault > Accept Invite and paste the sync
 	}
 
 	.copy-btn:hover {
-		background-color: rgba(10, 132, 255, 0.1);
+		background-color: color-mix(in srgb, var(--color-accent) 10%, transparent);
 	}
 
 	.form-field {
@@ -504,7 +504,7 @@ To accept this invite, go to Settings > Vault > Accept Invite and paste the sync
 	}
 
 	.role-option.active {
-		background-color: rgba(10, 132, 255, 0.08);
+		background-color: color-mix(in srgb, var(--color-accent) 8%, transparent);
 		border-color: var(--color-accent);
 	}
 
@@ -528,7 +528,7 @@ To accept this invite, go to Settings > Vault > Accept Invite and paste the sync
 		padding: 8px 10px;
 		font-size: 0.6875rem;
 		color: var(--color-danger);
-		background-color: rgba(255, 69, 58, 0.08);
+		background-color: color-mix(in srgb, var(--color-danger) 8%, transparent);
 		border-radius: 6px;
 	}
 
@@ -538,8 +538,8 @@ To accept this invite, go to Settings > Vault > Accept Invite and paste the sync
 		flex-direction: column;
 		gap: 12px;
 		padding: 16px;
-		background-color: rgba(48, 209, 88, 0.06);
-		border: 1px solid rgba(48, 209, 88, 0.2);
+		background-color: color-mix(in srgb, var(--color-success) 6%, transparent);
+		border: 1px solid color-mix(in srgb, var(--color-success) 20%, transparent);
 		border-radius: 8px;
 	}
 
@@ -651,7 +651,7 @@ To accept this invite, go to Settings > Vault > Accept Invite and paste the sync
 	}
 
 	.remove-btn:hover {
-		background-color: rgba(255, 69, 58, 0.1);
+		background-color: color-mix(in srgb, var(--color-danger) 10%, transparent);
 		color: var(--color-danger);
 	}
 </style>

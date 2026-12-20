@@ -438,7 +438,7 @@
 	}
 
 	.message :global(.run-btn:hover) {
-		background-color: rgba(48, 209, 88, 0.1);
+		background-color: color-mix(in srgb, var(--color-success) 10%, transparent);
 	}
 
 	.message :global(pre) {

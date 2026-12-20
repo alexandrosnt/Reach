@@ -1531,8 +1531,8 @@
 		align-items: center;
 		justify-content: space-between;
 		padding: 6px 8px;
-		background-color: rgba(255, 69, 58, 0.1);
-		border-bottom: 1px solid rgba(255, 69, 58, 0.2);
+		background-color: color-mix(in srgb, var(--color-danger) 10%, transparent);
+		border-bottom: 1px solid color-mix(in srgb, var(--color-danger) 20%, transparent);
 	}
 
 	.error-text {
@@ -1560,7 +1560,7 @@
 	}
 
 	.retry-btn:hover {
-		background-color: rgba(255, 69, 58, 0.15);
+		background-color: color-mix(in srgb, var(--color-danger) 15%, transparent);
 	}
 
 	.file-list {
@@ -1687,7 +1687,7 @@
 	}
 
 	.transfer-cancel:hover {
-		background-color: rgba(255, 69, 58, 0.18);
+		background-color: color-mix(in srgb, var(--color-danger) 18%, transparent);
 		color: rgb(255, 99, 88);
 	}
 
@@ -1969,7 +1969,7 @@
 	}
 
 	.context-item.danger:hover {
-		background-color: rgba(255, 69, 58, 0.12);
+		background-color: color-mix(in srgb, var(--color-danger) 12%, transparent);
 	}
 
 	.context-sep {

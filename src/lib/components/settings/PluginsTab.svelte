@@ -366,17 +366,17 @@
 	}
 
 	.status-badge.running {
-		background-color: rgba(48, 209, 88, 0.12);
+		background-color: color-mix(in srgb, var(--color-success) 12%, transparent);
 		color: var(--color-success);
 	}
 
 	.status-badge.loaded {
-		background-color: rgba(10, 132, 255, 0.12);
+		background-color: color-mix(in srgb, var(--color-accent) 12%, transparent);
 		color: var(--color-accent);
 	}
 
 	.status-badge.error {
-		background-color: rgba(255, 69, 58, 0.12);
+		background-color: color-mix(in srgb, var(--color-danger) 12%, transparent);
 		color: var(--color-danger);
 	}
 
