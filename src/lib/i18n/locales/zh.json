@@ -1045,6 +1045,7 @@
   "plugin.discovering": "发现中...",
   "plugin.reload": "重新加载",
   "plugin.reloading": "重新加载中...",
+  "plugin.permissions_asked": "启用后可使用：{{list}}",
   "plugin.reload_all": "全部重新加载",
   "plugin.loading": "加载插件中...",
   "plugin.enable": "启用",

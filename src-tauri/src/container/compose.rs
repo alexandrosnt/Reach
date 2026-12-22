@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use bollard::query_parameters as q;
 use serde::{Deserialize, Serialize};
 
-use super::{sh_quote, Host};
+use super::{words, Host};
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -73,32 +73,56 @@ pub enum ComposeAction {
 }
 
 impl ComposeAction {
-    fn args(self) -> &'static str {
+    fn args(self) -> &'static [&'static str] {
         match self {
             // Detached: the command returns once the project is up.
-            ComposeAction::Up => "up -d",
+            ComposeAction::Up => &["up", "-d"],
             // Volumes stay: `down -v` deletes data and is never sent.
-            ComposeAction::Down => "down",
-            ComposeAction::Restart => "restart",
-            ComposeAction::Stop => "stop",
-            ComposeAction::Start => "start",
-            ComposeAction::Pull => "pull",
+            ComposeAction::Down => &["down"],
+            ComposeAction::Restart => &["restart"],
+            ComposeAction::Stop => &["stop"],
+            ComposeAction::Start => &["start"],
+            ComposeAction::Pull => &["pull"],
         }
     }
 }
 
-/// The command line for an action on a project, every value quoted.
-pub fn command(cli: &str, p: &Project, action: ComposeAction) -> String {
-    let mut cmd = format!("{cli} compose --project-name {}", sh_quote(&p.name));
+/// Whether `path` is an absolute path on the host itself. Any image can set
+/// the labels a project is read from, and `-f` also takes a Git or `oci://`
+/// address, so anything else could start containers of the image author's
+/// choosing. Network shares are refused for the same reason, except WSL's.
+fn on_this_host(path: &str) -> bool {
+    let p = path.replace('\\', "/");
+    if let Some(share) = p.strip_prefix("//") {
+        let server = share.split('/').next().unwrap_or_default().to_ascii_lowercase();
+        return server == "wsl$" || server == "wsl.localhost";
+    }
+    let b = p.as_bytes();
+    p.starts_with('/') || (b.len() > 2 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'/')
+}
+
+/// The command for an action on a project, word by word.
+pub fn command(cli: &str, p: &Project, action: ComposeAction) -> Result<Vec<String>, String> {
+    let mut cmd = words(&[cli, "compose", "--project-name", &p.name]);
     if let Some(dir) = &p.working_dir {
-        cmd.push_str(&format!(" --project-directory {}", sh_quote(dir)));
+        if !on_this_host(dir) {
+            return Err(format!("The project directory \"{dir}\" is not a full path on this host"));
+        }
+        cmd.extend(words(&["--project-directory", dir]));
     }
     for f in &p.config_files {
-        cmd.push_str(&format!(" -f {}", sh_quote(f)));
+        // Old Compose versions label files relative to the directory.
+        let file = match &p.working_dir {
+            Some(dir) if !on_this_host(f) && !f.contains(':') && !f.starts_with(['/', '\\']) => format!("{}/{f}", dir.trim_end_matches(['/', '\\'])),
+            _ => f.clone(),
+        };
+        if !on_this_host(&file) {
+            return Err(format!("The Compose file \"{f}\" is not a full path on this host"));
+        }
+        cmd.extend(words(&["-f", &file]));
     }
-    cmd.push(' ');
-    cmd.push_str(action.args());
-    cmd
+    cmd.extend(words(action.args()));
+    Ok(cmd)
 }
 
 impl Host {
@@ -117,9 +141,9 @@ impl Host {
         let projects = self.projects().await?;
         let p = projects.iter().find(|p| p.name == name).ok_or_else(|| format!("No Compose project called {name}"))?;
         // Compose prints its progress on stderr even when it succeeds.
-        let o = self.shell.run(&command(self.engine.cli(), p, action), 600).await?;
+        let o = self.shell.run(&command(self.engine.cli(), p, action)?, 600).await?;
         if !o.ok() {
-            return Err(o.failure(&format!("compose {}", action.args())));
+            return Err(o.failure(&format!("compose {}", action.args().join(" "))));
         }
         Ok(format!("{}{}", o.stdout, o.stderr))
     }

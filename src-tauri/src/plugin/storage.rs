@@ -76,6 +76,17 @@ pub async fn save_plugin_config(
     Ok(())
 }
 
+/// Load all plugin configs, opening their vault first if there is one.
+pub async fn open_plugin_configs(
+    manager: &mut crate::vault::VaultManager,
+) -> Result<Vec<PluginConfig>, String> {
+    if get_plugin_vault_id_if_exists(manager).is_none() {
+        return Ok(Vec::new());
+    }
+    ensure_plugin_vault(manager).await?;
+    load_plugin_configs(manager).await
+}
+
 /// Load all plugin configs from the vault.
 pub async fn load_plugin_configs(
     manager: &crate::vault::VaultManager,

@@ -113,12 +113,14 @@ fn helm_release_decodes_from_its_storage_format() {
 #[test]
 fn helm_commands_are_quoted_and_checked() {
     assert_eq!(
-        command(HelmAction::Rollback, "shop", "web", Some(2), Some("prod")).unwrap(),
+        command(HelmAction::Rollback, "shop", "web", Some(2), Some("prod")).unwrap().join(" "),
         "helm rollback web 2 --wait --namespace shop --kube-context prod"
     );
     assert!(command(HelmAction::Rollback, "shop", "web", None, None).is_err());
     assert!(command(HelmAction::Rollback, "shop", "web", Some(0), None).is_err());
-    let hostile = command(HelmAction::Uninstall, "x; reboot", "$(id)", None, None).unwrap();
+    assert!(command(HelmAction::Uninstall, "shop", "--post-renderer=x", None, None).is_err());
+    assert!(command(HelmAction::Uninstall, "--debug", "web", None, None).is_err());
+    let hostile = crate::container::sh_join(&command(HelmAction::Uninstall, "x; reboot", "$(id)", None, None).unwrap());
     assert!(hostile.contains("'$(id)'") && hostile.contains("'x; reboot'"), "{hostile}");
 }
 
@@ -167,6 +169,7 @@ fn helm_kubeconfig_file_is_private_and_removed() {
 #[tokio::test]
 async fn an_unreachable_cluster_says_where() {
     // As the app does at start (lib.rs): rustls needs a provider chosen.
+    #[expect(deprecated, reason = "the provider the app installs")]
     let _ = rustls::crypto::ring::default_provider().install_default();
     let yaml = "apiVersion: v1\nkind: Config\ncurrent-context: c\nclusters:\n- name: c\n  cluster: {server: 'https://127.0.0.1:1', insecure-skip-tls-verify: true}\ncontexts:\n- name: c\n  context: {cluster: c, user: u}\nusers:\n- name: u\n  user: {token: x}\n";
     let err = connect(yaml, Some("c"), None).await.err().expect("nothing listens on port 1");

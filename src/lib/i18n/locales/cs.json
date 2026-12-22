@@ -1045,6 +1045,7 @@
   "plugin.discovering": "Vyhledávání...",
   "plugin.reload": "Znovu načíst",
   "plugin.reloading": "Opětovné načítání...",
+  "plugin.permissions_asked": "Po zapnutí může používat: {{list}}",
   "plugin.reload_all": "Znovu načíst vše",
   "plugin.loading": "Načítání pluginů...",
   "plugin.enable": "Zapnout",

@@ -201,7 +201,7 @@ impl Cluster {
     }
 }
 
-/// The `helm` command line for a change to a release, every value quoted.
+/// A change to a release made with `helm`.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum HelmAction {
@@ -209,8 +209,13 @@ pub enum HelmAction {
     Uninstall,
 }
 
-pub fn command(action: HelmAction, ns: &str, name: &str, revision: Option<i32>, kube_context: Option<&str>) -> Result<String, String> {
-    use crate::container::sh_quote;
+/// The `helm` command for a change to a release, word by word.
+pub fn command(action: HelmAction, ns: &str, name: &str, revision: Option<i32>, kube_context: Option<&str>) -> Result<Vec<String>, String> {
+    use crate::container::words;
+    // helm would read a name such as `--post-renderer=...` as an option.
+    if [name, ns].iter().any(|v| v.starts_with('-')) {
+        return Err("A release or namespace name cannot start with a dash".into());
+    }
     let mut cmd = match action {
         HelmAction::Rollback => {
             let r = revision.ok_or("A rollback needs the revision to go back to")?;
@@ -218,13 +223,13 @@ pub fn command(action: HelmAction, ns: &str, name: &str, revision: Option<i32>, 
                 return Err("Revisions start at 1".into());
             }
             // --wait: done means the rolled-back pods are ready, not just sent.
-            format!("helm rollback {} {r} --wait", sh_quote(name))
+            words(&["helm", "rollback", name, &r.to_string(), "--wait"])
         }
-        HelmAction::Uninstall => format!("helm uninstall {} --wait", sh_quote(name)),
+        HelmAction::Uninstall => words(&["helm", "uninstall", name, "--wait"]),
     };
-    cmd.push_str(&format!(" --namespace {}", sh_quote(ns)));
+    cmd.extend(words(&["--namespace", ns]));
     if let Some(c) = kube_context {
-        cmd.push_str(&format!(" --kube-context {}", sh_quote(c)));
+        cmd.extend(words(&["--kube-context", c]));
     }
     Ok(cmd)
 }

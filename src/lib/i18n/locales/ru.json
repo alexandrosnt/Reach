@@ -1045,6 +1045,7 @@
   "plugin.discovering": "Discovering...",
   "plugin.reload": "Reload",
   "plugin.reloading": "Reloading...",
+  "plugin.permissions_asked": "Во включённом состоянии может использовать: {{list}}",
   "plugin.reload_all": "Reload All",
   "plugin.loading": "Loading plugins...",
   "plugin.enable": "Enable",

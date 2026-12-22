@@ -1045,6 +1045,7 @@
   "plugin.discovering": "Descubriendo...",
   "plugin.reload": "Recargar",
   "plugin.reloading": "Recargando...",
+  "plugin.permissions_asked": "Activado, puede usar: {{list}}",
   "plugin.reload_all": "Recargar todos",
   "plugin.loading": "Cargando complementos...",
   "plugin.enable": "Habilitar",

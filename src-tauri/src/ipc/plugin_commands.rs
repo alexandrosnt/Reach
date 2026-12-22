@@ -11,6 +11,47 @@ pub async fn plugin_discover(
     manager.discover_plugins()
 }
 
+/// Load every plugin as its saved settings say, once the vault that holds
+/// them is open. Without saved settings a plugin is listed but stays off.
+/// Plugins already loaded are left as they are.
+#[tauri::command]
+pub async fn plugin_load_saved(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<PluginInfo>, String> {
+    let mut saved = {
+        let mut vault_mgr = state.vault_manager.lock().await;
+        if vault_mgr.is_locked() {
+            return Err("The vault is locked".into());
+        }
+        storage::open_plugin_configs(&mut vault_mgr).await?
+    };
+
+    let mut manager = state.plugin_manager.lock().await;
+    for manifest in manager.discover_plugins()? {
+        if manager.get_plugin_config(&manifest.id).is_some() {
+            continue;
+        }
+        let config = saved
+            .iter()
+            .position(|c| c.id == manifest.id)
+            .map(|i| saved.swap_remove(i))
+            .unwrap_or_else(|| PluginConfig::off(&manifest.id));
+        let loaded = manager.load_plugin(
+            &manifest.id,
+            config,
+            state.ssh_manager.clone(),
+            state.tunnel_manager.clone(),
+            state.vault_manager.clone(),
+            Some(app.clone()),
+        );
+        if let Err(e) = loaded {
+            tracing::warn!("Failed to load plugin {}: {}", manifest.id, e);
+        }
+    }
+    Ok(manager.list_plugins())
+}
+
 /// Load a plugin by ID.
 #[tauri::command]
 pub async fn plugin_load(
@@ -23,12 +64,7 @@ pub async fn plugin_load(
         let vault_mgr = state.vault_manager.lock().await;
         storage::load_plugin_config(&vault_mgr, &plugin_id)
             .await?
-            .unwrap_or(PluginConfig {
-                id: plugin_id.clone(),
-                enabled: true,
-                granted_permissions: Vec::new(),
-                version_at_grant: None,
-            })
+            .unwrap_or_else(|| PluginConfig::off(&plugin_id))
     };
 
     let ssh = state.ssh_manager.clone();
@@ -67,12 +103,7 @@ pub async fn plugin_reload(
         let vault_mgr = state.vault_manager.lock().await;
         storage::load_plugin_config(&vault_mgr, &plugin_id)
             .await?
-            .unwrap_or(PluginConfig {
-                id: plugin_id.clone(),
-                enabled: true,
-                granted_permissions: Vec::new(),
-                version_at_grant: None,
-            })
+            .unwrap_or_else(|| PluginConfig::off(&plugin_id))
     };
 
     let ssh = state.ssh_manager.clone();

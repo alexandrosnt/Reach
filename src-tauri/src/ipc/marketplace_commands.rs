@@ -4,6 +4,8 @@ use crate::ipc::settings_commands::{
 use crate::plugin::marketplace::{
     fetch_index, install_entry, uninstall_entry, MarketplaceEntry, DEFAULT_INDEX_URL,
 };
+use crate::plugin::schema::PluginConfig;
+use crate::plugin::storage;
 use crate::state::AppState;
 
 /// Settings key under which a user-overridden registry URL is persisted.
@@ -35,16 +37,16 @@ pub async fn marketplace_install(
         mgr.get_plugins_dir()
     };
 
+    if state.vault_manager.lock().await.is_locked() {
+        return Err("Unlock the vault to install a plugin".into());
+    }
     install_entry(&plugins_dir, &entry).await?;
 
-    // Load the freshly installed plugin disabled — the user must explicitly
-    // grant permissions to enable it.
-    let config = crate::plugin::schema::PluginConfig {
-        id: plugin_id.clone(),
-        enabled: false,
-        granted_permissions: Vec::new(),
-        version_at_grant: None,
-    };
+    // New code starts disabled — the user must explicitly grant permissions
+    // to enable it. Saved, or what an earlier version was granted would come
+    // back at the next launch.
+    let config = PluginConfig::off(&plugin_id);
+    save_config(&state, &config).await?;
 
     let ssh = state.ssh_manager.clone();
     let tunnel = state.tunnel_manager.clone();
@@ -54,7 +56,8 @@ pub async fn marketplace_install(
     manager.load_plugin(&plugin_id, config, ssh, tunnel, vault, Some(app))
 }
 
-/// Uninstall a plugin: unload its VM, then remove its directory.
+/// Uninstall a plugin: unload it, then remove its directory and what it was
+/// granted.
 #[tauri::command]
 pub async fn marketplace_uninstall(
     state: tauri::State<'_, AppState>,
@@ -65,7 +68,13 @@ pub async fn marketplace_uninstall(
         let _ = mgr.unload_plugin(&plugin_id);
         mgr.get_plugins_dir()
     };
-    uninstall_entry(&plugins_dir, &plugin_id)
+    uninstall_entry(&plugins_dir, &plugin_id)?;
+    save_config(&state, &PluginConfig::off(&plugin_id)).await
+}
+
+async fn save_config(state: &AppState, config: &PluginConfig) -> Result<(), String> {
+    let mut vault = state.vault_manager.lock().await;
+    storage::save_plugin_config(&mut vault, config).await
 }
 
 /// Get the current marketplace registry URL.

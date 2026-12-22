@@ -1045,6 +1045,7 @@
   "plugin.discovering": "Ricerca...",
   "plugin.reload": "Ricarica",
   "plugin.reloading": "Ricaricamento...",
+  "plugin.permissions_asked": "Se attivo, può usare: {{list}}",
   "plugin.reload_all": "Ricarica tutto",
   "plugin.loading": "Caricamento plugin...",
   "plugin.enable": "Attiva",

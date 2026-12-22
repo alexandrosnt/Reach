@@ -41,6 +41,7 @@ impl TursoConnector {
         http.set_nodelay(true);
 
         let roots = RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
+        #[expect(deprecated, reason = "ring is the provider for every platform; it is deprecated only for having no post-quantum key exchange")]
         let config = ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
             .with_safe_default_protocol_versions()?
             .with_root_certificates(roots)

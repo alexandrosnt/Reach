@@ -1,8 +1,8 @@
 # Vendored from IronRDP at rev bfd16a2e5573d4cd6617dd71b2802b4e7b944a59 with the dependency bump from
-# IronRDP PR #1987: sspi 0.22 and picky 7.0.0-rc.26, whose RustCrypto releases
-# are the ones russh 0.63 needs. Cargo can hold only one of each, so without
+# IronRDP PR #1987, taken further: sspi 0.24 and picky 7.0.0-rc.31, whose
+# RustCrypto releases are the ones the vendored russh needs. Cargo can hold only one of each, so without
 # this the SSH library stays on versions with open advisories. credssp.rs takes
-# the one call sspi 0.22 made fallible (buffer_len). Drop this copy and the [patch] entry in
+# the one call sspi 0.22 made fallible (buffer_len) and the constructors of 0.24. Drop this copy and the [patch] entry in
 # ../../Cargo.toml once IronRDP ships the bump.
 [package]
 name = "ironrdp-connector"
@@ -32,13 +32,13 @@ ironrdp-svc = { git = "https://github.com/Devolutions/IronRDP", rev = "bfd16a2e5
 ironrdp-core = { git = "https://github.com/Devolutions/IronRDP", rev = "bfd16a2e5573d4cd6617dd71b2802b4e7b944a59", version = "0.2" } # public
 ironrdp-error = { git = "https://github.com/Devolutions/IronRDP", rev = "bfd16a2e5573d4cd6617dd71b2802b4e7b944a59", version = "0.2" } # public
 ironrdp-pdu = { git = "https://github.com/Devolutions/IronRDP", rev = "bfd16a2e5573d4cd6617dd71b2802b4e7b944a59", version = "0.9", features = ["std"] } # public
-sspi = { version = "0.22", features = ["scard"] } # public
+sspi = { version = "0.24", features = ["scard"] } # public
 url = "2.5" # public
 rand = { version = "0.9", features = ["std"] } # TODO: dependency injection?
 tracing = { version = "0.1", features = ["log"] }
-picky-asn1-der = "0.5"
-picky-asn1-x509 = "0.15"
-picky = "=7.0.0-rc.26" # FIXME: We are pinning with = because the candidate version number counts as the minor number by Cargo, and will be automatically bumped in the Cargo.lock.
+picky-asn1-der = "0.5.7"
+picky-asn1-x509 = "0.16"
+picky = "=7.0.0-rc.31" # FIXME: We are pinning with = because the candidate version number counts as the minor number by Cargo, and will be automatically bumped in the Cargo.lock.
 
 
 # The workspace lints the #[expect]s in the source were written against are

@@ -317,11 +317,10 @@ pub async fn k8s_helm_run(
     let cmd = helm::command(action, &namespace, &name, revision, Some(&s.context))?;
     let o = match crate::ipc::db_commands::ssh_for_route(&app, &state, &s.route).await? {
         Some((h, _keep)) => {
-            crate::container::Shell::Ssh(h)
-                .run_with_input(&helm::with_stdin_kubeconfig(&cmd), Some(s.kubeconfig.as_bytes()), 900)
-                .await?
+            let script = helm::with_stdin_kubeconfig(&crate::container::sh_join(&cmd));
+            crate::container::run_remote_script(&h, &script, s.kubeconfig.as_bytes(), 900).await?
         }
-        None => run_helm_here(&cmd, &s.kubeconfig).await?,
+        None => run_helm_here(cmd, &s.kubeconfig).await?,
     };
     if !o.ok() {
         return Err(o.failure("helm"));
@@ -331,7 +330,7 @@ pub async fn k8s_helm_run(
 
 /// Helm on this computer: the kubeconfig in a file of Reach's own, readable
 /// by the user only, removed afterwards.
-async fn run_helm_here(cmd: &str, yaml: &str) -> Result<crate::container::Output, String> {
+async fn run_helm_here(mut cmd: Vec<String>, yaml: &str) -> Result<crate::container::Output, String> {
     let dir = crate::app_data_dir().join("tmp");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join(format!("kubeconfig-{}", uuid::Uuid::new_v4()));
@@ -347,8 +346,8 @@ async fn run_helm_here(cmd: &str, yaml: &str) -> Result<crate::container::Output
         let mut f = o.open(&path).map_err(|e| e.to_string())?;
         f.write_all(yaml.as_bytes()).map_err(|e| e.to_string())?;
     }
-    let quoted = if cfg!(windows) { format!("\"{}\"", path.display()) } else { crate::container::sh_quote(&path.display().to_string()) };
-    let result = crate::container::Shell::Local.run(&format!("{cmd} --kubeconfig {quoted}"), 900).await;
+    cmd.extend(["--kubeconfig".to_string(), path.display().to_string()]);
+    let result = crate::container::Shell::Local.run(&cmd, 900).await;
     let _ = std::fs::remove_file(&path);
     result
 }

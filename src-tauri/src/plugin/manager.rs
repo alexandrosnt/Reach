@@ -97,6 +97,9 @@ impl PluginManager {
         vault_manager: Arc<tokio::sync::Mutex<VaultManager>>,
         app_handle: Option<tauri::AppHandle>,
     ) -> Result<PluginInfo, String> {
+        if !is_plain_path(plugin_id) || plugin_id.contains(['/', '\\']) {
+            return Err(format!("Invalid plugin id '{}'", plugin_id));
+        }
         let plugin_dir = self.plugins_dir.join(plugin_id);
         let manifest_path = plugin_dir.join("plugin.toml");
 
@@ -104,6 +107,10 @@ impl PluginManager {
             std::fs::read_to_string(&manifest_path).map_err(|e| e.to_string())?;
         let manifest: PluginManifest =
             toml::from_str(&manifest_content).map_err(|e| e.to_string())?;
+
+        if !is_plain_path(&manifest.entry) {
+            return Err(format!("The entry file '{}' is not inside the plugin", manifest.entry));
+        }
 
         // If the manifest version differs from the version permissions were
         // granted under, drop the granted permissions — the user must re-grant
@@ -438,6 +445,15 @@ impl PluginManager {
     }
 }
 
+/// Whether `path` stays inside the folder it is joined to.
+fn is_plain_path(path: &str) -> bool {
+    !path.is_empty()
+        && !path.contains(':')
+        && std::path::Path::new(path)
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+}
+
 fn make_plugin_info(instance: &PluginInstance) -> PluginInfo {
     let has_ui = instance
         .lua
@@ -473,5 +489,48 @@ fn get_ui_from_lua(lua: &Lua, plugin_id: &str) -> Option<PluginUiState> {
         })
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_entry_outside_the_plugin_is_refused() {
+        for ok in ["main.lua", "src/main.lua", "my-plugin"] {
+            assert!(is_plain_path(ok), "{ok}");
+        }
+        for bad in ["", "../main.lua", "a/../../b", "/etc/passwd", "C:x", r"C:\x"] {
+            assert!(!is_plain_path(bad), "{bad:?}");
+        }
+    }
+
+    /// Code of a plugin nobody turned on must not run, whatever it asks for.
+    #[test]
+    fn a_plugin_without_settings_stays_off() {
+        let dir = std::env::temp_dir().join(format!("reach-plugin-off-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("p")).unwrap();
+        std::fs::write(
+            dir.join("p/plugin.toml"),
+            "id = 'p'\nname = 'P'\nversion = '1'\npermissions = ['ssh_exec']\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("p/main.lua"), "error('ran')").unwrap();
+
+        let mut manager = PluginManager::new(dir.clone());
+        let info = manager.load_plugin(
+            "p",
+            PluginConfig::off("p"),
+            Arc::new(tokio::sync::Mutex::new(SshManager::new())),
+            Arc::new(tokio::sync::Mutex::new(TunnelManager::new())),
+            Arc::new(tokio::sync::Mutex::new(VaultManager::new(dir.clone()))),
+            None,
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        let info = info.unwrap();
+        assert!(matches!(info.status, PluginStatus::Disabled), "{:?}", info.status);
+        assert!(info.granted_permissions.is_empty());
+        assert!(manager.plugins["p"].lua.is_none());
     }
 }

@@ -44,6 +44,9 @@ use tauri::AppHandle;
 /// How much of an outgoing file is read ahead of the server's requests.
 const READ_AHEAD: usize = 2 * 1024 * 1024;
 
+/// The most one request may read. Servers ask for far less at a time.
+const MAX_READ: u64 = 16 * 1024 * 1024;
+
 /// How much of an incoming file is asked for at a time.
 const FETCH_CHUNK: u32 = 1024 * 1024;
 
@@ -516,16 +519,9 @@ impl Worker {
             reader.pos = request.position;
         }
 
-        let mut data = vec![0u8; request.requested_size as usize];
-        let mut filled = 0;
-        while filled < data.len() {
-            let n = reader.file.read(&mut data[filled..])?;
-            if n == 0 {
-                break;
-            }
-            filled += n;
-        }
-        data.truncate(filled);
+        // The size is the server's: read what is there, never reserve it.
+        let mut data = Vec::new();
+        let filled = reader.file.by_ref().take(u64::from(request.requested_size).min(MAX_READ)).read_to_end(&mut data)?;
         reader.pos += filled as u64;
         Ok(FileContentsResponse::new_data_response(request.stream_id, data))
     }
@@ -582,6 +578,11 @@ impl Worker {
         }
         self.fetches += 1;
         let root = self.temp_dir.join(self.fetches.to_string());
+        // Checked before anything is written: one bad name and none are taken.
+        if let Some(bad) = files.iter().find(|f| local_path(&root, f).is_none()) {
+            tracing::warn!("RDP {}: refused copied files, unsafe name {:?}", self.id, bad.name);
+            return;
+        }
         if let Err(e) = fs::create_dir_all(&root) {
             tracing::warn!("RDP {}: cannot receive files: {e}", self.id);
             return;
@@ -611,7 +612,10 @@ impl Worker {
                 self.finish_fetch();
                 return;
             };
-            let target = local_path(&fetch.root, desc);
+            let Some(target) = local_path(&fetch.root, desc) else {
+                self.abandon_fetch();
+                return;
+            };
             let is_dir = desc
                 .attributes
                 .is_some_and(|a| a.contains(ClipboardFileAttributes::DIRECTORY));
@@ -702,7 +706,7 @@ impl Worker {
             .files
             .iter()
             .filter(|f| f.relative_path.as_deref().is_none_or(str::is_empty))
-            .map(|f| fetch.root.join(&f.name))
+            .filter_map(|f| local_path(&fetch.root, f))
             .collect();
         tracing::info!("RDP {}: received {} item(s) into {}", self.id, paths.len(), fetch.root.display());
         self.local.write_files(&paths);
@@ -717,17 +721,27 @@ impl Worker {
     }
 }
 
-/// Where a received descriptor lands under `root`. IronRDP has already
-/// rejected names that escape; this only turns the wire's `\` into a path.
-fn local_path(root: &Path, desc: &FileDescriptor) -> PathBuf {
+/// Where a received descriptor lands under `root`, or none if a name in it is
+/// not a plain one. IronRDP drops `..` and a leading drive, but lets through
+/// `C:x` and a drive further in, and pushing either onto a path replaces it.
+fn local_path(root: &Path, desc: &FileDescriptor) -> Option<PathBuf> {
     let mut path = root.to_path_buf();
-    if let Some(rel) = desc.relative_path.as_deref().filter(|r| !r.is_empty()) {
-        for part in rel.split('\\').filter(|p| !p.is_empty()) {
-            path.push(part);
+    let folders = desc.relative_path.as_deref().unwrap_or_default();
+    for part in folders.split('\\').filter(|p| !p.is_empty()).chain([desc.name.as_str()]) {
+        if !is_plain_name(part) {
+            return None;
         }
+        path.push(part);
     }
-    path.push(&desc.name);
-    path
+    Some(path)
+}
+
+/// A name that stays where it is put on every platform: no separator, no
+/// drive or alternate stream (`:`), and no Windows device such as `NUL`.
+fn is_plain_name(name: &str) -> bool {
+    !matches!(name, "" | "." | "..")
+        && !name.contains(['/', '\\', ':'])
+        && !ironrdp_cliprdr::is_windows_device_name(name)
 }
 
 /// Describe local paths for the remote, directories walked, and the local
@@ -815,12 +829,32 @@ mod tests {
     #[test]
     fn received_paths_follow_the_wire_separator() {
         let d = FileDescriptor::new("b.bin").with_relative_path("top\\sub");
-        assert_eq!(local_path(Path::new("/r"), &d), Path::new("/r").join("top").join("sub").join("b.bin"));
+        assert_eq!(local_path(Path::new("/r"), &d), Some(Path::new("/r").join("top").join("sub").join("b.bin")));
     }
 
     #[test]
     fn filetime_of_the_unix_epoch_is_the_documented_constant() {
         assert_eq!(filetime(Some(UNIX_EPOCH)), 116_444_736_000_000_000);
         assert_eq!(filetime(None), 116_444_736_000_000_000);
+
+    }
+
+    #[test]
+    fn a_name_from_the_server_cannot_leave_the_folder() {
+        let at = |folders: &str, name: &str| {
+            local_path(Path::new("/r"), &FileDescriptor::new(name).with_relative_path(folders))
+        };
+        assert!(at("top", "a.txt").is_some());
+        for (folders, name) in [
+            ("", "C:planted.dll"),
+            ("x\\C:\\Users", "a.exe"),
+            ("x\\..", "a.txt"),
+            ("", ".."),
+            ("", "a/b"),
+            ("", "note.txt:hidden"),
+            ("", "NUL"),
+        ] {
+            assert_eq!(at(folders, name), None, "{folders} {name}");
+        }
     }
 }

@@ -220,8 +220,19 @@ pub fn unseal_bundle(data: &[u8], password: &str) -> Result<ExportBundle, VaultE
 
     // Deserialize JSON
     let bundle: ExportBundle = serde_json::from_slice(&plaintext)?;
+    check_ids(&bundle)?;
 
     Ok(bundle)
+}
+
+/// The ids in a backup become file names when it is restored. A backup from
+/// someone else could hold one that leads out of Reach's folder.
+fn check_ids(bundle: &ExportBundle) -> Result<(), VaultError> {
+    let plain = |id: &str| !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    let user_vaults = bundle.sync_config.iter().flat_map(|c| &c.user_vaults).map(|v| &v.id);
+    let ok = plain(&bundle.identity.user_uuid)
+        && bundle.vaults.iter().map(|v| &v.vault_id).chain(user_vaults).all(|id| plain(id));
+    if ok { Ok(()) } else { Err(VaultError::InvalidExportFormat) }
 }
 
 /// Preview a backup file — decrypt and return metadata without full import.
@@ -244,6 +255,41 @@ pub fn preview_bundle(data: &[u8], password: &str) -> Result<BackupPreview, Vaul
 mod tests {
     use super::*;
     use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
+
+    #[test]
+    fn an_id_that_is_a_path_is_refused() {
+        let with = |user: &str, vault: &str| ExportBundle {
+            version: FORMAT_VERSION,
+            exported_at: 0,
+            identity: ExportedIdentity {
+                user_uuid: user.into(),
+                salt: String::new(),
+                encrypted_key: String::new(),
+                nonce: String::new(),
+                public_key: String::new(),
+                secret_key: None,
+            },
+            vaults: Vec::new(),
+            sync_config: Some(ExportedSyncConfig {
+                personal_sync_url: None,
+                personal_sync_token: None,
+                user_vaults: vec![ExportedUserVault {
+                    id: vault.into(),
+                    name: "v".into(),
+                    vault_type: "private".into(),
+                    sync_url: None,
+                    sync_token: None,
+                }],
+            }),
+            app_settings: None,
+        };
+        let id = "8c5b4f0e-3b1a-4c62-9a55-0f0f3f6f7a10";
+        assert!(check_ids(&with(id, id)).is_ok());
+        for bad in ["", "../x", r"..\x", "C:x", "/etc/x", "a.b"] {
+            assert!(check_ids(&with(bad, id)).is_err(), "{bad:?}");
+            assert!(check_ids(&with(id, bad)).is_err(), "{bad:?}");
+        }
+    }
 
     /// A private key has to survive a backup as key *material*, not as a
     /// reference: restore on a new machine and the same bytes must come back,

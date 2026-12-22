@@ -1045,6 +1045,7 @@
   "plugin.discovering": "Откриване...",
   "plugin.reload": "Презареждане",
   "plugin.reloading": "Презареждане...",
+  "plugin.permissions_asked": "Може да използва, когато е включена: {{list}}",
   "plugin.reload_all": "Презареди всички",
   "plugin.loading": "Зареждане на плъгини...",
   "plugin.enable": "Активиране",
