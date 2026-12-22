@@ -197,6 +197,10 @@ serde-saphyr = { version = "0.0.29", features = ["serialize"] }
 
 # PTY, Serial, Autostart, Updater, native drag-out (desktop only)
 [target.'cfg(not(target_os = "android"))'.dependencies]
+# Runs WASM plugins. Kept on the long-term line (every twelfth release), which
+# gets security fixes for two years; the two versions must match.
+wasmtime = { version = "48.0.12", default-features = false, features = ["runtime", "cranelift", "async", "std", "parallel-compilation", "pulley"] }
+wasmtime-wasi = { version = "48.0.12", default-features = false, features = ["p1"] }
 # The local clipboard for RDP: text and file lists. Android has no file clipboard and uses the plugin.
 arboard = { version = "3.6", default-features = false }
 # Sound for RDP. The same crate again with one more feature: Cargo unions the
@@ -366,5 +370,6 @@ libsql = { path = "vendor/libsql" }
 russh = { path = "vendor/russh" }
 
 [dev-dependencies]
+wat = "1"
 # Tests keep keychain entries in memory, never in the OS keychain.
 keyring-core = { version = "1", features = ["sample"] }
