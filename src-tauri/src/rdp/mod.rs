@@ -306,7 +306,7 @@ impl RdpManager {
             "RDP {id}: connecting to {}:{} as {} at {}x{}",
             params.host, params.port, params.username, params.width, params.height
         );
-        let config = build_config(&params, app.clone()).map_err(|e| {
+        let config = build_config(&params, ask_about_certificate(&params, app.clone())).map_err(|e| {
             tracing::warn!("RDP {id}: configuration rejected: {e}");
             e
         })?;
@@ -523,17 +523,15 @@ pub fn mouse_pdu(x: u16, y: u16, action: &str, button: u8, delta: i16) -> Result
     })
 }
 
-fn build_config(p: &RdpConnectParams, app: AppHandle) -> Result<ironrdp_client::config::Config, String> {
-    let destination = Destination::new(format!("{}:{}", p.host, p.port)).map_err(|e| e.to_string())?;
-
-    // Certificates are checked strictly first; one the platform trusts passes
-    // without a word. Anything else — which is nearly every RDP server, since
-    // they self-sign — goes through the same trust-on-first-use prompt and
-    // known-hosts file as an SSH host key. The callback is synchronous and
-    // runs on the session thread, so the prompt is run on the app's runtime
-    // and waited for here; the session has nothing else to do meanwhile.
+/// Certificates are checked strictly first; one the platform trusts passes
+/// without a word. Anything else — which is nearly every RDP server, since
+/// they self-sign — goes through the same trust-on-first-use prompt and
+/// known-hosts file as an SSH host key. The callback is synchronous and
+/// runs on the session thread, so the prompt is run on the app's runtime
+/// and waited for here; the session has nothing else to do meanwhile.
+fn ask_about_certificate(p: &RdpConnectParams, app: AppHandle) -> ironrdp_tls::CertificateValidationCallback {
     let (host, port) = (p.host.clone(), p.port);
-    let verify: ironrdp_tls::CertificateValidationCallback = Arc::new(move |der: &[u8], _name: &str, reason: &str| {
+    Arc::new(move |der: &[u8], _name: &str, reason: &str| {
         use base64::Engine as _;
         use sha2::Digest as _;
         tracing::info!("RDP {host}:{port}: certificate not trusted by the platform ({reason}); asking");
@@ -551,7 +549,14 @@ fn build_config(p: &RdpConnectParams, app: AppHandle) -> Result<ironrdp_client::
         // The prompt itself times out at 120 s; this only guards against
         // the task never reporting back.
         rx.recv_timeout(Duration::from_secs(130)).unwrap_or(false)
-    });
+    })
+}
+
+fn build_config(
+    p: &RdpConnectParams,
+    verify: ironrdp_tls::CertificateValidationCallback,
+) -> Result<ironrdp_client::config::Config, String> {
+    let destination = Destination::new(format!("{}:{}", p.host, p.port)).map_err(|e| e.to_string())?;
     let (width, height) = clamp_desktop(p.width, p.height);
 
     // Three fields the builder insists on and the docs do not mention. The
@@ -1092,6 +1097,10 @@ fn merge_damage(rects: &[InclusiveRectangle]) -> Vec<InclusiveRectangle> {
         rects.to_vec()
     }
 }
+
+#[cfg(test)]
+#[path = "live_tests.rs"]
+mod live_tests;
 
 #[cfg(test)]
 mod tests {

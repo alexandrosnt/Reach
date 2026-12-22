@@ -76,3 +76,19 @@ async fn live_podman_over_socket() {
         docker.ping().await.expect("ping");
     }
 }
+
+/// A project on this computer, through the app's own calls. Start it first
+/// with `docker compose -p reach-check up -d`; the test takes it down.
+#[tokio::test]
+#[ignore = "needs Docker here and a Compose project called reach-check"]
+async fn live_compose_on_this_computer() {
+    use super::compose::ComposeAction::{Down, Restart, Start, Stop};
+    let host = super::open(super::Engine::Docker, None).await.unwrap();
+    assert!(host.info.compose);
+    for (action, states) in [(Stop, vec!["exited"]), (Start, vec!["running"]), (Restart, vec!["running"]), (Down, vec![])] {
+        println!("{action:?}: {}", host.compose("reach-check", action).await.unwrap());
+        let list = host.containers().await.unwrap();
+        let now: Vec<_> = list.iter().filter(|c| c.name.starts_with("reach-check")).map(|c| c.state.as_str()).collect();
+        assert_eq!(now, states, "{action:?}");
+    }
+}
