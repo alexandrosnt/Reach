@@ -22,6 +22,7 @@
 	import { vaultState } from '#lib/state/vault.svelte.js';
 	import * as mcp from '#lib/state/mcp.svelte.js';
 	import * as share from '#lib/state/share.svelte.js';
+	import { loadSavedPlugins } from '#lib/state/plugin.svelte.js';
 	import { installSelectMenus } from '#lib/utils/selectMenu.js';
 	import { initScreenEdges } from '#lib/edges.js';
 	import { onMount } from 'svelte';
@@ -107,6 +108,8 @@
 			mcp.restore();
 			// Same reason: the switch and the ICE list live in the vault.
 			share.load();
+			// And which plugins may run, with what permissions.
+			loadSavedPlugins();
 		}
 	});
 

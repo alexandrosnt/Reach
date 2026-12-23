@@ -627,3 +627,18 @@ async fn live_config_loglevel() {
     assert!(!out[1].iter().any(|l| l.contains("Authorized use only")), "no banner at ERROR");
     assert!(!out[1].iter().any(|l| l.starts_with("debug")), "no debug at ERROR");
 }
+
+/// Keys the server knows log in, in each format RSA keys come in, and one it
+/// doesn't is refused. Besides `k_good`, `k_rsa` and `k_other` the folder has
+/// `k_rsa_pem` and `k_rsa_pkcs8`, the same key converted.
+#[tokio::test]
+#[ignore = "needs an SSH server"]
+async fn live_known_keys_log_in() {
+    let Some((host, port, user, dir)) = env() else { panic!("set REACH_SSH_TEST, REACH_SSH_USER, REACH_SSH_KEYS") };
+    for (key, known) in [("k_good", true), ("k_rsa", true), ("k_rsa_pem", true), ("k_rsa_pkcs8", true), ("k_other", false)] {
+        let material = std::fs::read_to_string(dir.join(key)).unwrap();
+        let got = login(&host, port, &user, &material).await;
+        println!("{key}: {got:?}");
+        assert_eq!(got.unwrap_or(false), known, "{key}");
+    }
+}

@@ -363,8 +363,23 @@ jobs:
       # One permanent key, kept as a repository secret. Android installs an
       # update only over an app signed with the same key, so a key made fresh
       # for each build meant every update failed until the old app was removed.
+      # A missing secret used to leave an empty keystore and a Gradle error
+      # that said nothing about why. Secrets are passed in the environment,
+      # never pasted into the script.
       - name: Restore signing key
-        run: echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > ${{ runner.temp }}/release.keystore
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD must be set as repository secrets."
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          keytool -list -keystore "$RUNNER_TEMP/release.keystore" -storepass:env ANDROID_KEYSTORE_PASSWORD \
+            -alias "${ANDROID_KEY_ALIAS:-reach}" > /dev/null \
+            || { echo "::error::The keystore does not open with ANDROID_KEYSTORE_PASSWORD, or has no key '${ANDROID_KEY_ALIAS:-reach}'."; exit 1; }
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
 
       - name: Configure signing and packaging in Gradle
         run: |
@@ -375,8 +390,11 @@ jobs:
                   create("release") {
                       storeFile = file(System.getenv("ANDROID_KEYSTORE_PATH"))
                       storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
-                      keyAlias = "reach"
-                      keyPassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                      // The key's own alias and password, when it has them;
+                      // the key was made as "reach" under the store password.
+                      keyAlias = System.getenv("ANDROID_KEY_ALIAS")?.ifEmpty { null } ?: "reach"
+                      keyPassword = System.getenv("ANDROID_KEY_PASSWORD")?.ifEmpty { null }
+                          ?: System.getenv("ANDROID_KEYSTORE_PASSWORD")
                   }
               }
               buildTypes {
@@ -406,6 +424,8 @@ jobs:
         env:
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/release.keystore
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
 
       - name: Name the APKs after the release
         run: |
@@ -414,9 +434,46 @@ jobs:
           mkdir -p dist-android
           cp "$(find $OUT -path '*arm64*' -name '*release*.apk' | head -1)" "dist-android/Reach_${VERSION}_android_arm64.apk"
           cp "$(find $OUT -path '*arm*' ! -path '*arm64*' -name '*release*.apk' | head -1)" "dist-android/Reach_${VERSION}_android_armv7.apk"
-          BUILD_TOOLS=$(ls -d $ANDROID_SDK_ROOT/build-tools/*/ | sort -V | tail -1)
-          for apk in dist-android/*.apk; do ${BUILD_TOOLS}apksigner verify "$apk"; done
           ls -la dist-android
+
+      # A valid signature is not enough: Android installs an update only over
+      # an app signed with the same certificate, so a release signed with any
+      # other key (a debug key, a replaced secret) would fail to install for
+      # everyone who has the app. Set the repository variable
+      # ANDROID_CERT_SHA256 to the digest this step prints.
+      - name: Check the APK signatures
+        run: |
+          BUILD_TOOLS=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/*/ | sort -V | tail -1)
+          digests=""
+          for apk in dist-android/*.apk; do
+            "${BUILD_TOOLS}apksigner" verify --verbose "$apk"
+            # verify above already fails an APK that is not signed. The digest
+            # line's wording varies between build-tools versions, so match it
+            # loosely, and never fail the release only because it can't be read.
+            certs=$("${BUILD_TOOLS}apksigner" verify --print-certs "$apk" 2>&1 || true)
+            digest=$(printf '%s\n' "$certs" | grep -i -m1 'SHA-256 digest' \
+              | sed 's/.*[Dd]igest:[[:space:]]*//' | tr -d ': ' | tr 'A-F' 'a-f')
+            if [ -z "$digest" ]; then
+              printf '%s\n' "$certs"
+              echo "::warning::Could not read the signing certificate of $apk; it was verified, but not compared."
+              continue
+            fi
+            echo "$apk: $digest"
+            digests="$digests$digest\n"
+          done
+          [ -n "$digests" ] || exit 0
+          [ "$(printf "$digests" | sort -u | wc -l)" -eq 1 ] \
+            || { echo "::error::The APKs are signed with different certificates."; exit 1; }
+          digest=$(printf "$digests" | head -1)
+          expected=$(printf '%s' "$EXPECTED_SHA256" | tr -d ': ' | tr 'A-F' 'a-f')
+          if [ -z "$expected" ]; then
+            echo "::warning::ANDROID_CERT_SHA256 is not set, so the signing certificate is not checked. It is $digest."
+          elif [ "$digest" != "$expected" ]; then
+            echo "::error::The APKs are signed with $digest, not the release certificate $expected. Updates would not install over the app."
+            exit 1
+          fi
+        env:
+          EXPECTED_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
 
       - name: Upload APKs to release
         uses: softprops/action-gh-release@v3

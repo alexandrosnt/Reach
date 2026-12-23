@@ -272,6 +272,24 @@ fn pty_reader_loop(
     tracing::info!("PTY '{}' reader thread exiting", id);
 }
 
+/// The shell chosen in Settings, if this machine has it.
+///
+/// A name ("cmd", "zsh") is looked up on PATH, as a shell would; a path has
+/// to exist. None means: use the platform default.
+pub fn resolve_preferred_shell(preferred: &str) -> Option<String> {
+    let name = preferred.trim();
+    if name.is_empty() {
+        return None;
+    }
+    let path = std::path::Path::new(name);
+    if path.is_absolute() {
+        return path.is_file().then(|| name.to_string());
+    }
+    which::which(name)
+        .ok()
+        .map(|p| p.to_string_lossy().into_owned())
+}
+
 /// Detect the default shell for the current platform.
 fn detect_default_shell() -> String {
     #[cfg(target_os = "windows")]
@@ -282,5 +300,36 @@ fn detect_default_shell() -> String {
     #[cfg(not(target_os = "windows"))]
     {
         std::env::var("SHELL").unwrap_or_else(|_| "/bin/bash".to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_preferred_shell;
+
+    #[test]
+    fn empty_preference_means_the_default() {
+        assert_eq!(resolve_preferred_shell(""), None);
+        assert_eq!(resolve_preferred_shell("   "), None);
+    }
+
+    #[test]
+    fn a_shell_this_machine_lacks_means_the_default() {
+        assert_eq!(resolve_preferred_shell("reach-no-such-shell"), None);
+        assert_eq!(resolve_preferred_shell("/no/such/dir/zsh"), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn cmd_is_found_by_name() {
+        let found = resolve_preferred_shell("cmd").expect("cmd.exe is on every Windows");
+        assert!(found.to_lowercase().ends_with("cmd.exe"), "{found}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sh_is_found_by_name() {
+        let found = resolve_preferred_shell("sh").expect("sh is on every Unix");
+        assert!(found.ends_with("/sh"), "{found}");
     }
 }

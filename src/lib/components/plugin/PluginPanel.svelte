@@ -5,15 +5,13 @@
 	import {
 		pluginDiscover,
 		pluginLoad,
-		pluginUnload,
 		pluginList,
-		pluginSetConfig,
-		type PluginInfo,
-		type PluginConfig
+		type PluginInfo
 	} from '#lib/ipc/plugin.js';
 	import {
 		getPlugins,
 		setPlugins,
+		setPluginEnabled,
 		getDiscoveredManifests,
 		setDiscoveredManifests,
 		getActivePluginId,
@@ -86,22 +84,8 @@
 		const plugin = plugins.find((p) => p.manifest.id === pluginId);
 		if (!plugin) return;
 
-		const config: PluginConfig = {
-			id: pluginId,
-			enabled,
-			grantedPermissions: plugin.manifest.permissions
-		};
-
 		try {
-			await pluginSetConfig(config);
-
-			if (enabled) {
-				await pluginLoad(pluginId);
-			} else {
-				await pluginUnload(pluginId);
-			}
-
-			await refreshPlugins();
+			await setPluginEnabled(plugin, enabled);
 		} catch (err) {
 			addToast(String(err), 'error');
 		}
@@ -335,7 +319,9 @@
 		background: transparent;
 		color: var(--color-text-secondary);
 		cursor: pointer;
-		transition: all var(--duration-default) var(--ease-default);
+		transition-property: background-color, border-color, color, opacity, transform;
+		transition-duration: var(--duration-default);
+		transition-timing-function: var(--ease-default);
 	}
 
 	.toolbar-btn:hover:not(:disabled) {

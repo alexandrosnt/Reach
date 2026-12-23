@@ -1,6 +1,6 @@
 [package]
 name = "reach"
-version = "0.9.3"
+version = "0.9.5"
 description = "Cross-platform SSH & Remote Management Tool"
 authors = ["Reach Contributors"]
 edition = "2021"
@@ -37,8 +37,9 @@ uuid = { version = "1", features = ["v4"] }
 russh = { version = "0.63", default-features = false, features = ["ring", "rsa", "des", "flate2"] }
 # Used to read what a key says
 # about itself (algorithm, fingerprint, whether it is encrypted) without
-# needing the passphrase.
-ssh-key = { version = "0.6", features = ["ed25519", "rsa", "encryption"] }
+# needing the passphrase. The version russh uses, so there is one copy; 0.6 also
+# brings back an older rsa and curve25519-dalek with open advisories.
+ssh-key = { version = "=0.7.0-rc.12", features = ["ed25519", "rsa", "encryption"] }
 # PKCS11Provider (src/ssh/pkcs11.rs): the token's library, loaded at run time.
 # cryptoki-sys for the one call cryptoki does not offer on its own (C_Sign
 # after C_SignInit); both are already in the tree through sspi.
@@ -345,7 +346,7 @@ strip = true
 # The client crate with one addition of ours, `with_h264_decoder`; see vendor/ironrdp-client/Cargo.toml.
 [patch."https://github.com/Devolutions/IronRDP"]
 ironrdp-client = { path = "vendor/ironrdp-client" }
-# sspi 0.22 and picky rc.26, so russh can take the RustCrypto releases it
+# sspi 0.24 and picky rc.31, so russh can take the RustCrypto releases it
 # needs; see the header of vendor/ironrdp-connector/Cargo.toml.
 ironrdp-connector = { path = "vendor/ironrdp-connector" }
 

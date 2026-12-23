@@ -345,7 +345,7 @@
 		border-radius: var(--radius-card);
 		box-shadow: var(--shadow-elevated);
 		overflow: hidden;
-		animation: drop var(--duration-default) var(--ease-default);
+		animation: drop var(--duration-default) var(--ease-enter);
 	}
 
 	@keyframes drop {

@@ -6,6 +6,7 @@
 	import { t } from '#lib/state/i18n.svelte.js';
 	import StartScreen from '#lib/components/layout/StartScreen.svelte';
 	import { ptySpawn, ptyClose } from '#lib/ipc/pty.js';
+	import { getSettings } from '#lib/state/settings.svelte.js';
 	import { sshDisconnect } from '#lib/ipc/ssh.js';
 	import { monitoringStart, monitoringStop, monitoringGetStats, monitoringStartWsl } from '#lib/ipc/monitoring.js';
 	import { updateStats, removeStats } from '#lib/state/monitoring.svelte.js';
@@ -179,7 +180,10 @@
 	function handleTerminalReady(tab: (typeof tabs)[number]) {
 		if (tab.type === 'local' && !spawnedPtys.has(tab.id)) {
 			spawnedPtys.add(tab.id);
-			ptySpawn(tab.id, tab.localCommand?.program, undefined, undefined, tab.localCommand?.args).catch((err) => {
+			// A tab opened for a program (a WSL distro, a container) runs that;
+			// any other gets the shell chosen in Settings.
+			const preferred = tab.localCommand ? undefined : getSettings().defaultShell;
+			ptySpawn(tab.id, tab.localCommand?.program, undefined, undefined, tab.localCommand?.args, preferred).catch((err) => {
 				console.error(`Failed to spawn PTY for tab ${tab.id}:`, err);
 			});
 		}

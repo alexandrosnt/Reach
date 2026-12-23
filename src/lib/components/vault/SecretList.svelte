@@ -741,7 +741,9 @@
 		border: 1px solid var(--color-border);
 		border-radius: 6px;
 		cursor: pointer;
-		transition: all var(--duration-default) var(--ease-default);
+		transition-property: background-color, border-color, color, opacity, transform;
+		transition-duration: var(--duration-default);
+		transition-timing-function: var(--ease-default);
 	}
 
 	.action-btn:hover:not(:disabled) {

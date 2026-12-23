@@ -279,14 +279,14 @@
 	}
 
 	.ai-btn:hover {
-		background-color: rgba(10, 132, 255, 0.12);
+		background-color: color-mix(in srgb, var(--color-accent) 12%, transparent);
 		color: var(--color-accent);
 	}
 
 	.ai-btn.ai-active {
-		background-color: rgba(10, 132, 255, 0.15);
+		background-color: color-mix(in srgb, var(--color-accent) 15%, transparent);
 		color: var(--color-accent);
-		box-shadow: 0 0 8px rgba(10, 132, 255, 0.25);
+		box-shadow: 0 0 8px color-mix(in srgb, var(--color-accent) 25%, transparent);
 	}
 
 	.titlebar-right {

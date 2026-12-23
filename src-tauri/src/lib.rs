@@ -271,6 +271,7 @@ pub fn run() {
     // TLS for HTTPS (reqwest) and every other rustls user: ring, which the
     // database drivers already build in. reqwest is compiled without a
     // provider of its own and asks for this one at its first request.
+    #[expect(deprecated, reason = "ring is the provider for every platform; it is deprecated only for having no post-quantum key exchange")]
     let _ = rustls::crypto::ring::default_provider().install_default();
 
     // Before any secret is in memory: keep other programs out of it.
@@ -377,6 +378,7 @@ pub fn run() {
             // SSH commands
             ssh_connect,
             ssh_disconnect,
+            ssh_cancel_connect,
             ssh_send,
             ssh_ready,
             ssh_hostkey_response,
@@ -483,6 +485,8 @@ pub fn run() {
             session_list_folders,
             session_create_folder,
             session_update_folder_parent,
+            session_rename_folder,
+            session_duplicate,
             session_delete_folder,
             session_share,
             // Tunnel commands
@@ -645,6 +649,7 @@ pub fn run() {
             tofu_get_schema_resource_fields,
             // Plugin commands
             plugin_discover,
+            plugin_load_saved,
             plugin_load,
             plugin_unload,
             plugin_reload,
@@ -791,6 +796,7 @@ pub fn run() {
             // SSH commands
             ssh_connect,
             ssh_disconnect,
+            ssh_cancel_connect,
             ssh_send,
             ssh_ready,
             ssh_hostkey_response,
@@ -895,6 +901,8 @@ pub fn run() {
             session_list_folders,
             session_create_folder,
             session_update_folder_parent,
+            session_rename_folder,
+            session_duplicate,
             session_delete_folder,
             session_share,
             // Tunnel commands
@@ -1048,6 +1056,7 @@ pub fn run() {
             tofu_get_schema_resource_fields,
             // Plugin commands
             plugin_discover,
+            plugin_load_saved,
             plugin_load,
             plugin_unload,
             plugin_reload,
@@ -1437,13 +1446,6 @@ pub fn run() {
 
             let handle = app.handle().clone();
 
-            // Clone state arcs for plugin auto-loading
-            let app_state = app.state::<AppState>();
-            let ssh_mgr = app_state.ssh_manager.clone();
-            let tunnel_mgr = app_state.tunnel_manager.clone();
-            let vault_mgr = app_state.vault_manager.clone();
-            let plugin_mgr = app_state.plugin_manager.clone();
-
             tauri::async_runtime::spawn(async move {
                 let app_data_dir = match handle.path().app_data_dir() {
                     Ok(dir) => dir,
@@ -1459,61 +1461,6 @@ pub fn run() {
                 }
 
                 tracing::info!("App data directory ready: {:?}", app_data_dir);
-
-                // Auto-load plugins on startup
-                let saved_configs = {
-                    let vm = vault_mgr.lock().await;
-                    plugin::storage::load_plugin_configs(&vm)
-                        .await
-                        .unwrap_or_default()
-                };
-
-                let config_map: std::collections::HashMap<String, plugin::schema::PluginConfig> =
-                    saved_configs
-                        .into_iter()
-                        .map(|c| (c.id.clone(), c))
-                        .collect();
-
-                let mut pm = plugin_mgr.lock().await;
-                if let Ok(manifests) = pm.discover_plugins() {
-                    for manifest in manifests {
-                        let config =
-                            config_map.get(&manifest.id).cloned().unwrap_or_else(|| {
-                                plugin::schema::PluginConfig {
-                                    id: manifest.id.clone(),
-                                    enabled: true,
-                                    granted_permissions: manifest.permissions.clone(),
-                                    version_at_grant: Some(manifest.version.clone()),
-                                }
-                            });
-                        if config.enabled {
-                            match pm.load_plugin(
-                                &manifest.id,
-                                config,
-                                ssh_mgr.clone(),
-                                tunnel_mgr.clone(),
-                                vault_mgr.clone(),
-                                Some(handle.clone()),
-                            ) {
-                                Ok(info) => {
-                                    tracing::info!(
-                                        "Auto-loaded plugin: {} ({}) [{:?}]",
-                                        info.manifest.name,
-                                        info.manifest.id,
-                                        info.status,
-                                    );
-                                }
-                                Err(e) => {
-                                    tracing::warn!(
-                                        "Failed to auto-load plugin {}: {}",
-                                        manifest.id,
-                                        e,
-                                    );
-                                }
-                            }
-                        }
-                    }
-                }
             });
             Ok(())
         })

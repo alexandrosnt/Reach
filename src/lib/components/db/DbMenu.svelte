@@ -18,6 +18,7 @@
 <script lang="ts">
 	import ContextMenuBackdrop from '#lib/components/shared/ContextMenuBackdrop.svelte';
 	import { safeInsets } from '#lib/edges.js';
+	import { fadeAway, MENU_EXIT_MS } from '#lib/motion.js';
 
 	interface Props {
 		x: number;
@@ -64,7 +65,7 @@
 
 <svelte:window {onkeydown} onpointerdowncapture={onpointerdown} />
 <ContextMenuBackdrop {onclose} />
-<div class="menu pop-in" role="menu" bind:this={menu} style:left="{pos.left}px" style:top="{pos.top}px">
+<div class="menu pop-in" out:fadeAway|global={{ duration: MENU_EXIT_MS }} role="menu" bind:this={menu} style:left="{pos.left}px" style:top="{pos.top}px">
 	{#each items as item, i (i)}
 		{#if item.separator}
 			<div class="sep" role="separator"></div>

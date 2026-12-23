@@ -305,7 +305,7 @@
 	}
 
 	.vault-chip.shared {
-		color: #10b981;
+		color: var(--color-success);
 		background-color: rgba(16, 185, 129, 0.12);
 	}
 

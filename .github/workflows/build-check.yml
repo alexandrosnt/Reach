@@ -74,11 +74,57 @@ jobs:
         run: |
           npm run check
           npm run i18n:check
+          npm run webgl-atlas:test
           npm run build
 
       - name: Rust tests
         working-directory: src-tauri
         run: cargo test --lib
+
+      # The logins users depend on, against servers made here for the run.
+      - name: SSH keys and Compose for real
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          keys="$RUNNER_TEMP/keys" && mkdir "$keys" && cd "$keys"
+          ssh-keygen -q -t ed25519 -N '' -f k_good
+          ssh-keygen -q -t ed25519 -N '' -f k_other
+          ssh-keygen -q -t rsa -b 3072 -N '' -f k_rsa
+          cp k_rsa k_rsa_pem && ssh-keygen -q -p -N '' -m PEM -f k_rsa_pem
+          cp k_rsa k_rsa_pkcs8 && ssh-keygen -q -p -N '' -m PKCS8 -f k_rsa_pkcs8
+          sudo useradd -m -s /bin/bash reach
+          cat k_good.pub k_rsa.pub > known
+          sudo install -d -o reach -g reach -m 700 /home/reach/.ssh
+          sudo install -o reach -g reach -m 600 known /home/reach/.ssh/authorized_keys
+          sudo mkdir -p /run/sshd
+          sudo /usr/sbin/sshd -p 2222 -o ListenAddress=127.0.0.1 -o PasswordAuthentication=no
+          mkdir "$RUNNER_TEMP/reach-check" && cd "$RUNNER_TEMP/reach-check"
+          printf 'services:\n  one:\n    image: alpine:3\n    init: true\n    command: sleep 3600\n' > compose.yaml
+          docker compose -p reach-check up -d
+          cd "$GITHUB_WORKSPACE/src-tauri"
+          REACH_SSH_TEST=127.0.0.1:2222 REACH_SSH_USER=reach REACH_SSH_KEYS="$keys" \
+            cargo test --lib -- --ignored --nocapture live_known_keys_log_in live_compose_on_this_computer
+
+      - name: An RDP login for real
+        if: matrix.platform == 'windows-latest'
+        shell: pwsh
+        working-directory: src-tauri
+        run: |
+          $password = "Aa1!" + [guid]::NewGuid()
+          Write-Output "::add-mask::$password"
+          New-LocalUser reach -Password (ConvertTo-SecureString $password -AsPlainText -Force) | Out-Null
+          Add-LocalGroupMember -Group "Remote Desktop Users" -Member reach
+          $server = "HKLM:\System\CurrentControlSet\Control\Terminal Server"
+          Set-ItemProperty $server fDenyTSConnections 0
+          Set-ItemProperty "$server\WinStations\RDP-Tcp" UserAuthentication 1
+          Restart-Service TermService -Force
+          foreach ($i in 1..30) {
+            if (Get-NetTCPConnection -LocalPort 3389 -State Listen -ErrorAction SilentlyContinue) { break }
+            Start-Sleep 1
+          }
+          $env:REACH_RDP_TEST = "127.0.0.1:3389"
+          $env:REACH_RDP_USER = "reach"
+          $env:REACH_RDP_PASSWORD = $password
+          cargo test --lib -- --ignored --nocapture live_rdp_login
 
       # Each platform compiles its own code (Windows Hello, Touch ID, USB
       # security keys), so each one is linted: no warning gets merged.

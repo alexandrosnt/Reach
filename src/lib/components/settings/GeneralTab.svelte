@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { invoke } from '@tauri-apps/api/core';
 	import { enable, disable, isEnabled } from '@tauri-apps/plugin-autostart';
-	import { isMobile } from '#lib/platform.js';
+	import { isMobile, isWindows } from '#lib/platform.js';
+	import { shellChoices, SYSTEM_SHELL } from '#lib/terminal/shells.js';
 	import { openUrl } from '@tauri-apps/plugin-opener';
 	import FaIcon from '#lib/components/shared/FaIcon.svelte';
 	import { faBug, faCopy, faUpRightFromSquare } from '@fortawesome/free-solid-svg-icons';
@@ -27,12 +28,12 @@
 		updateSetting('locale', value);
 	}
 
-	const shellOptions = [
-		{ label: 'Bash', value: '/bin/bash' },
-		{ label: 'Zsh', value: '/bin/zsh' },
-		{ label: 'PowerShell', value: 'powershell' },
-		{ label: 'CMD', value: 'cmd' }
-	];
+	// Only shells this platform has: Bash and Zsh were offered on Windows,
+	// and CMD on Linux.
+	const shellOptions = $derived([
+		{ label: t('settings.shell_system_default'), value: SYSTEM_SHELL },
+		...shellChoices(isWindows())
+	]);
 
 	function onShellChange(value: string) {
 		updateSetting('defaultShell', value);

@@ -407,7 +407,7 @@ mod tests {
 
     fn encrypted(cipher: &XSalsa20Poly1305, plain: &str) -> String {
         use base64::Engine;
-        let nonce = [7u8; NONCE_LEN];
+        let nonce: [u8; NONCE_LEN] = rand::random();
         let ciphertext = cipher.encrypt(&nonce.into(), plain.as_bytes()).unwrap();
         let mut blob = vec![BLOB_VERSION, 0];
         blob.extend_from_slice(&nonce);
@@ -415,8 +415,12 @@ mod tests {
         base64::engine::general_purpose::STANDARD.encode(blob)
     }
 
-    fn cipher() -> XSalsa20Poly1305 {
-        XSalsa20Poly1305::new(&[3u8; 32].into())
+    fn random_key() -> Zeroizing<[u8; 32]> {
+        Zeroizing::new(rand::random())
+    }
+
+    fn cipher(key: &Zeroizing<[u8; 32]>) -> XSalsa20Poly1305 {
+        XSalsa20Poly1305::new(&(**key).into())
     }
 
     #[test]
@@ -429,7 +433,7 @@ mod tests {
 
     #[test]
     fn a_blob_decrypts_to_its_text() {
-        let cipher = cipher();
+        let cipher = cipher(&random_key());
         assert_eq!(
             decrypt_blob(&cipher, &encrypted(&cipher, "example.com")).as_deref(),
             Some("example.com")
@@ -438,7 +442,7 @@ mod tests {
 
     #[test]
     fn a_blob_with_another_version_is_refused() {
-        let cipher = cipher();
+        let cipher = cipher(&random_key());
         let encoded = encrypted(&cipher, "example.com");
         use base64::Engine;
         let mut bytes = base64::engine::general_purpose::STANDARD
@@ -451,7 +455,7 @@ mod tests {
 
     #[test]
     fn a_content_blob_merges_its_json_into_the_body() {
-        let cipher = cipher();
+        let cipher = cipher(&random_key());
         let mut bytes = Vec::new();
         let push_text = |text: &str, out: &mut Vec<u8>| {
             out.push(b'"');
@@ -513,9 +517,10 @@ mod tests {
 
     #[test]
     fn stores_the_import_does_not_use_are_left_out() {
-        let blob = encrypted(&cipher(), "x");
+        let key = random_key();
+        let blob = encrypted(&cipher(&key), "x");
         let rows = vec![row("hosts", "address", &blob), row("account", "token", &blob)];
-        let (records, unreadable) = decode_records(rows, &Zeroizing::new([3; 32])).unwrap();
+        let (records, unreadable) = decode_records(rows, &key).unwrap();
         assert_eq!(records.len(), 1);
         assert_eq!(records[0].db_name, "hosts");
         assert_eq!(unreadable, 0);
@@ -523,22 +528,23 @@ mod tests {
 
     #[test]
     fn the_wrong_key_is_an_error_and_not_an_empty_termius() {
-        let rows = vec![row("hosts", "address", &encrypted(&cipher(), "x"))];
-        assert!(decode_records(rows, &Zeroizing::new([9; 32])).is_err());
+        let rows = vec![row("hosts", "address", &encrypted(&cipher(&random_key()), "x"))];
+        assert!(decode_records(rows, &random_key()).is_err());
     }
 
     #[test]
     fn what_cannot_be_read_is_counted() {
-        let other = XSalsa20Poly1305::new(&[9u8; 32].into());
+        let key = random_key();
+        let other = cipher(&random_key());
         let rows = vec![
-            row("hosts", "address", &encrypted(&cipher(), "x")),
+            row("hosts", "address", &encrypted(&cipher(&key), "x")),
             row("ssh_identities", "password", &encrypted(&other, "x")),
             IdbRecord {
                 db_name: "host_chains".to_string(),
                 value: Vec::new(),
             },
         ];
-        let (records, unreadable) = decode_records(rows, &Zeroizing::new([3; 32])).unwrap();
+        let (records, unreadable) = decode_records(rows, &key).unwrap();
         assert_eq!(records.len(), 2);
         assert_eq!(unreadable, 2);
     }

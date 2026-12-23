@@ -1,11 +1,14 @@
-RDP keyboard fixes; readable TUI dialogs in the light theme.
+Security fixes. Please update.
 
-- RDP: NumLock, CapsLock and ScrollLock follow your keyboard in every
-  session. Reported by @ecotwist (#179); Linux fixes by @rsipka (#181).
-- RDP: a held key repeats. Reported by @ecotwist (#178).
-- Light theme: TUI dialogs (such as gdu's) show their text instead of a
-  black box. Reported by @elizabevil (#174).
-- Hardening of the local MCP server's request limits and the Windows
-  Passbolt CLI permission check.
+- Plugins: a plugin runs only after you turn it on, and Settings shows what
+  it may use. If one you use is off after this update, turn it on once.
+- Remote desktop: file names copied from a server are checked, and a server
+  can't make Reach reserve large amounts of memory.
+- Containers and Helm: commands on this computer start directly, without a
+  shell in between.
+- The app window runs only Reach's own scripts.
+- Backups and plugin archives are checked more strictly.
+- Updated Tauri, the RSA library and other dependencies with known
+  vulnerabilities.
 
 Full details: https://github.com/alexandrosnt/Reach/blob/main/CHANGELOG.md

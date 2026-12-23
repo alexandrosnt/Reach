@@ -23,6 +23,7 @@
 	import { createProgressCounter, percentOf } from '#lib/explorer/archive-progress.js';
 	import {
 		cacheKey,
+		dropName,
 		safeLocalName,
 		dragAction,
 		isDraggable,
@@ -37,6 +38,7 @@
 	import { addToast } from '#lib/state/toasts.svelte.js';
 	import { positionMenu } from '#lib/utils/positionMenu.js';
 	import ContextMenuBackdrop from '#lib/components/shared/ContextMenuBackdrop.svelte';
+	import { fadeAway, MENU_EXIT_MS } from '#lib/motion.js';
 	import FileNode from './FileNode.svelte';
 	import type { FileEntry } from '#lib/state/explorer.svelte.js';
 	import { listen, type UnlistenFn } from '@tauri-apps/api/event';
@@ -245,7 +247,7 @@
 		if (isWindows()) {
 			if (entry.isDirectory) return false;
 			void dragoutStart(connectionId, [
-				{ name: entry.name, path: entry.path, size: entry.size }
+				{ name: dropName(entry.name), path: entry.path, size: entry.size }
 			]).catch((err) => addToast(String(err), 'error'));
 			return true;
 		}
@@ -1197,6 +1199,7 @@
 	<ContextMenuBackdrop onclose={closeContextMenu} />
 	<div
 		class="context-menu pop-in"
+		out:fadeAway|global={{ duration: MENU_EXIT_MS }}
 		use:positionMenu={{ x: contextMenu.x, y: contextMenu.y }}
 	>
 		{#if contextMenu.entry}
@@ -1531,8 +1534,8 @@
 		align-items: center;
 		justify-content: space-between;
 		padding: 6px 8px;
-		background-color: rgba(255, 69, 58, 0.1);
-		border-bottom: 1px solid rgba(255, 69, 58, 0.2);
+		background-color: color-mix(in srgb, var(--color-danger) 10%, transparent);
+		border-bottom: 1px solid color-mix(in srgb, var(--color-danger) 20%, transparent);
 	}
 
 	.error-text {
@@ -1560,7 +1563,7 @@
 	}
 
 	.retry-btn:hover {
-		background-color: rgba(255, 69, 58, 0.15);
+		background-color: color-mix(in srgb, var(--color-danger) 15%, transparent);
 	}
 
 	.file-list {
@@ -1687,7 +1690,7 @@
 	}
 
 	.transfer-cancel:hover {
-		background-color: rgba(255, 69, 58, 0.18);
+		background-color: color-mix(in srgb, var(--color-danger) 18%, transparent);
 		color: rgb(255, 99, 88);
 	}
 
@@ -1969,7 +1972,7 @@
 	}
 
 	.context-item.danger:hover {
-		background-color: rgba(255, 69, 58, 0.12);
+		background-color: color-mix(in srgb, var(--color-danger) 12%, transparent);
 	}
 
 	.context-sep {

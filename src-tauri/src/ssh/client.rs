@@ -1969,6 +1969,13 @@ impl ConnectStage {
     }
 }
 
+tokio::task_local! {
+    /// Set by `ssh_connect` around a connect the user can call off. russh asks
+    /// the host-key question on a task of its own, which dropping the connect
+    /// does not stop, so a handler made under this listens for the cancel.
+    pub(crate) static CONNECT_CANCEL: tokio_util::sync::CancellationToken;
+}
+
 #[derive(Debug, Clone)]
 pub struct SshClientHandler {
     host: String,
@@ -1981,11 +1988,14 @@ pub struct SshClientHandler {
     hostkey_update: crate::ssh::hostkey_update::UpdateState,
     /// Reports the host-key step of a connection someone is watching.
     stage: Option<ConnectStage>,
+    /// The connect's cancel (see `CONNECT_CANCEL`).
+    cancel: Option<tokio_util::sync::CancellationToken>,
 }
 
 impl SshClientHandler {
     pub fn new(host: impl Into<String>, port: u16, app_handle: Option<tauri::AppHandle>) -> Self {
-        Self { host: host.into(), port, app_handle, hostkeys: None, forwards: None, dns_match: None, hostkey_update: Default::default(), stage: None }
+        let cancel = CONNECT_CANCEL.try_with(|c| c.clone()).ok();
+        Self { host: host.into(), port, app_handle, hostkeys: None, forwards: None, dns_match: None, hostkey_update: Default::default(), stage: None, cancel }
     }
 
     /// Report the host-key step to the connect dialog (see `ConnectStage`).
@@ -2063,8 +2073,15 @@ impl SshClientHandler {
             return false;
         }
 
-        // No answer is a no.
-        matches!(tokio::time::timeout(std::time::Duration::from_secs(120), rx).await, Ok(Ok(true)))
+        // No answer is a no, and so is a connect called off while asking.
+        let answer = tokio::time::timeout(std::time::Duration::from_secs(120), rx);
+        match &self.cancel {
+            Some(cancel) => tokio::select! {
+                answer = answer => matches!(answer, Ok(Ok(true))),
+                _ = cancel.cancelled() => false,
+            },
+            None => matches!(answer.await, Ok(Ok(true))),
+        }
     }
 }
 
@@ -2521,8 +2538,55 @@ async fn ssh_idle_task(mut cmd_rx: mpsc::UnboundedReceiver<SessionCommand>, conn
     let _ = app_handle.emit(&format!("ssh-exit-{}", connection_id), ());
 }
 
+/// A write for the session channel, in the order the session made it.
+enum ChannelOp {
+    Data(Vec<u8>),
+    Resize { cols: u32, rows: u32 },
+    Break(u32),
+    Close,
+}
+
+/// Run the channel's writes on their own task, in order, so the session loop
+/// never waits on one. The receiver fires if a write fails, which ends the
+/// session as a failed write always has. Dropping the sender lets queued
+/// writes (a Close among them) finish before the task ends.
+fn spawn_channel_writer(
+    writer: russh::ChannelWriteHalf<russh::client::Msg>,
+    connection_id: String,
+) -> (mpsc::UnboundedSender<ChannelOp>, tokio::sync::oneshot::Receiver<()>) {
+    let (tx, mut rx) = mpsc::unbounded_channel::<ChannelOp>();
+    let (failed_tx, failed_rx) = tokio::sync::oneshot::channel();
+    tokio::spawn(async move {
+        while let Some(op) = rx.recv().await {
+            let result = match op {
+                ChannelOp::Data(bytes) => writer.data(&bytes[..]).await,
+                ChannelOp::Resize { cols, rows } => {
+                    if let Err(e) = writer.window_change(cols, rows, 0, 0).await {
+                        tracing::error!("SSH '{}' resize error: {}", connection_id, e);
+                    }
+                    Ok(())
+                }
+                ChannelOp::Break(ms) => {
+                    let _ = writer.send_break(ms).await;
+                    Ok(())
+                }
+                ChannelOp::Close => {
+                    let _ = writer.close().await;
+                    break;
+                }
+            };
+            if let Err(e) = result {
+                tracing::error!("SSH '{}' write error: {}", connection_id, e);
+                let _ = failed_tx.send(());
+                break;
+            }
+        }
+    });
+    (tx, failed_rx)
+}
+
 async fn ssh_session_task(
-    mut channel: russh::Channel<russh::client::Msg>,
+    channel: russh::Channel<russh::client::Msg>,
     mut cmd_rx: mpsc::UnboundedReceiver<SessionCommand>,
     connection_id: String,
     app_handle: tauri::AppHandle,
@@ -2537,8 +2601,17 @@ async fn ssh_session_task(
     let mut escapes = policy.as_ref().filter(|_| extras.tty).and_then(|p| p.escape.map(|c| Escapes::new(c, p.escape_cmdline)));
     let mut obscure = policy.as_ref().filter(|p| extras.tty && p.obscure_ms > 0).map(|p| Obscure::new(p.obscure_ms));
     let mut extras = extras;
+    // Writes go through their own task. A write can wait (for window space,
+    // for the connection task to take it), and while this loop waits it stops
+    // reading the channel; once russh's channel queue is full the connection
+    // task blocks delivering to it and nothing moves again. Reads stay here.
+    let (mut reader, writer) = channel.split();
+    let (write_tx, write_failed) = spawn_channel_writer(writer, connection_id.clone());
+    let mut write_failed = write_failed;
     let mut obscure_tick = tokio::time::interval(std::time::Duration::from_millis(5));
     obscure_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    // Set while a chaff ping is waiting for its reply; see the obscure tick.
+    let chaff_in_flight = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let stdin_null = policy.as_ref().is_some_and(|p| p.stdin_null);
     let idle_limit = policy.as_ref().and_then(|p| p.timeout_for("session"));
     let mut last_activity = std::time::Instant::now();
@@ -2638,7 +2711,7 @@ async fn ssh_session_task(
 
     loop {
         tokio::select! {
-            msg = channel.wait() => {
+            msg = reader.wait() => {
                 match msg {
                     Some(ChannelMsg::Data { ref data }) => {
                         last_activity = std::time::Instant::now();
@@ -2675,9 +2748,7 @@ async fn ssh_session_task(
             _ = tick.tick(), if flow.as_ref().is_some_and(|f| !f.done()) => {
                 let (init, held) = flow.as_mut().map(|f| f.tick(std::time::Instant::now())).unwrap_or_default();
                 if let Some(init) = init {
-                    if let Err(e) = channel.data(init.as_bytes()).await {
-                        tracing::error!("SSH '{}' color init failed: {}", connection_id, e);
-                    }
+                    let _ = write_tx.send(ChannelOp::Data(init.into_bytes()));
                 }
                 if let Some(held) = held {
                     deliver!(held);
@@ -2694,11 +2765,34 @@ async fn ssh_session_task(
                 if let Some(bytes) = obscure.as_mut().and_then(|o| o.tick(now)) {
                     if bytes.is_empty() {
                         // Chaff: a ping, as ssh sends when no key was typed.
-                        let h = extras.handle.lock().await;
-                        let _ = h.send_ping().await;
-                    } else if let Err(e) = channel.data(&bytes[..]).await {
-                        tracing::error!("SSH '{}' write error: {}", connection_id, e);
-                        break;
+                        //
+                        // Sent from its own task, never awaited here. The
+                        // ping waits for the server's reply, and while this
+                        // loop waits it stops reading the channel. Under
+                        // heavy output (tcpdump just after typing the sudo
+                        // password) russh's per-channel queue fills, its
+                        // connection task blocks pushing into it and never
+                        // reads the reply: output stopped and typed keys,
+                        // Ctrl+C too, were never sent again. One at a time;
+                        // a chaff tick while one is out is simply skipped.
+                        // The handle is unlocked before the round trip, so a
+                        // slow reply holds up nothing else on the connection
+                        // (SFTP, forwards), and a reply that never comes is
+                        // given up on.
+                        use std::sync::atomic::Ordering;
+                        if !chaff_in_flight.swap(true, Ordering::AcqRel) {
+                            let handle = extras.handle.clone();
+                            let in_flight = chaff_in_flight.clone();
+                            tokio::spawn(async move {
+                                let pong = handle.lock().await.start_ping().await;
+                                if let Ok(pong) = pong {
+                                    let _ = tokio::time::timeout(std::time::Duration::from_secs(30), pong).await;
+                                }
+                                in_flight.store(false, Ordering::Release);
+                            });
+                        }
+                    } else {
+                        let _ = write_tx.send(ChannelOp::Data(bytes));
                     }
                 }
             }
@@ -2707,10 +2801,13 @@ async fn ssh_session_task(
                     if last_activity.elapsed() >= limit {
                         let note = format!("\r\nClosed after {}s without activity (ChannelTimeout).\r\n", limit.as_secs());
                         let _ = app_handle.emit(&data_event, &note);
-                        let _ = channel.close().await;
+                        let _ = write_tx.send(ChannelOp::Close);
                         break;
                     }
                 }
+            }
+            _ = &mut write_failed => {
+                break;
             }
             cmd = cmd_rx.recv() => {
                 match cmd {
@@ -2729,7 +2826,7 @@ async fn ssh_session_task(
                                 EscapeAction::Show(t) => deliver!(t),
                                 EscapeAction::Disconnect => disconnect = true,
                                 EscapeAction::Break => {
-                                    let _ = channel.send_break(1000).await;
+                                    let _ = write_tx.send(ChannelOp::Break(1000));
                                 }
                                 EscapeAction::Rekey => {
                                     let h = extras.handle.lock().await;
@@ -2751,7 +2848,7 @@ async fn ssh_session_task(
                             }
                         }
                         if disconnect {
-                            let _ = channel.close().await;
+                            let _ = write_tx.send(ChannelOp::Close);
                             break;
                         }
                         if data.is_empty() {
@@ -2761,15 +2858,10 @@ async fn ssh_session_task(
                             o.keystroke(&data);
                             continue;
                         }
-                        if let Err(e) = channel.data(&data[..]).await {
-                            tracing::error!("SSH '{}' write error: {}", connection_id, e);
-                            break;
-                        }
+                        let _ = write_tx.send(ChannelOp::Data(data));
                     }
                     Some(SessionCommand::Resize { cols, rows }) => {
-                        if let Err(e) = channel.window_change(cols, rows, 0, 0).await {
-                            tracing::error!("SSH '{}' resize error: {}", connection_id, e);
-                        }
+                        let _ = write_tx.send(ChannelOp::Resize { cols, rows });
                     }
                     Some(SessionCommand::Ready) => {
                         if !ready {
@@ -2784,7 +2876,7 @@ async fn ssh_session_task(
                     }
                     Some(SessionCommand::Close) | None => {
                         tracing::info!("SSH '{}' closing", connection_id);
-                        let _ = channel.close().await;
+                        let _ = write_tx.send(ChannelOp::Close);
                         break;
                     }
                 }

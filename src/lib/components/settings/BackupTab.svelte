@@ -327,12 +327,12 @@
 		font-size: 0.75rem;
 		font-weight: 500;
 		border-radius: 6px;
-		background-color: rgba(255, 69, 58, 0.12);
+		background-color: color-mix(in srgb, var(--color-danger) 12%, transparent);
 		color: var(--color-danger);
 	}
 
 	.status-badge.enabled {
-		background-color: rgba(48, 209, 88, 0.12);
+		background-color: color-mix(in srgb, var(--color-success) 12%, transparent);
 		color: var(--color-success);
 	}
 
@@ -372,8 +372,8 @@
 		font-weight: 500;
 		color: var(--color-warning);
 		padding: 8px 12px;
-		background: rgba(255, 214, 10, 0.08);
-		border: 1px solid rgba(255, 214, 10, 0.3);
+		background: color-mix(in srgb, var(--color-warning) 8%, transparent);
+		border: 1px solid color-mix(in srgb, var(--color-warning) 30%, transparent);
 		border-radius: 8px;
 	}
 </style>

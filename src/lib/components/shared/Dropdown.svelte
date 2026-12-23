@@ -161,7 +161,7 @@
 		box-shadow: var(--shadow-elevated);
 		max-height: 200px;
 		overflow-y: auto;
-		animation: dropdownIn var(--duration-default) var(--ease-default);
+		animation: dropdownIn var(--duration-default) var(--ease-enter);
 	}
 
 	.dropdown-item {

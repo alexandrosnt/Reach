@@ -111,8 +111,8 @@
 		font-size: 0.875rem;
 		line-height: 1.5;
 		color: var(--color-danger);
-		background: rgba(255, 69, 58, 0.08);
-		border: 1px solid rgba(255, 69, 58, 0.25);
+		background: color-mix(in srgb, var(--color-danger) 8%, transparent);
+		border: 1px solid color-mix(in srgb, var(--color-danger) 25%, transparent);
 		border-radius: var(--radius-btn);
 	}
 

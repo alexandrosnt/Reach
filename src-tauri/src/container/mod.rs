@@ -80,26 +80,42 @@ pub fn sh_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', r"'\''"))
 }
 
-impl Shell {
-    /// Run `cmd` (a shell command line) and wait for it, up to `secs`.
-    pub async fn run(&self, cmd: &str, secs: u64) -> Result<Output, String> {
-        self.run_with_input(cmd, None, secs).await
-    }
+/// `args` as one POSIX command line.
+pub fn sh_join(args: &[String]) -> String {
+    args.iter().map(|a| sh_quote(a)).collect::<Vec<_>>().join(" ")
+}
 
-    /// As [`Shell::run`], with `input` on the command's stdin. Secrets go
-    /// this way, never on the command line, where `ps` shows them to every
-    /// user on the machine.
-    pub async fn run_with_input(&self, cmd: &str, input: Option<&[u8]>, secs: u64) -> Result<Output, String> {
-        let work = async {
+/// A command as separate words, for [`Shell::run`].
+pub fn words(args: &[&str]) -> Vec<String> {
+    args.iter().map(|a| a.to_string()).collect()
+}
+
+impl Shell {
+    /// Run a program (`args[0]`) with its arguments and wait for it, up to
+    /// `secs`. Here it is started directly: cmd.exe does not know POSIX
+    /// quotes, so a quoted name could still run a command of its own.
+    pub async fn run(&self, args: &[String], secs: u64) -> Result<Output, String> {
+        within(secs, async {
             match self {
-                Shell::Ssh(h) => run_ssh(h, cmd, input).await,
-                Shell::Local => run_local(cmd, input).await,
+                Shell::Ssh(h) => run_ssh(h, &sh_join(args), None).await,
+                Shell::Local => run_local(args).await,
             }
-        };
-        tokio::time::timeout(std::time::Duration::from_secs(secs), work)
-            .await
-            .map_err(|_| format!("No answer within {secs} seconds"))?
+        })
+        .await
     }
+}
+
+/// Run a shell script on a server, with `input` on its stdin. Secrets go
+/// this way, never on the command line, where `ps` shows them to every user
+/// on the machine.
+pub async fn run_remote_script(h: &SharedHandle, script: &str, input: &[u8], secs: u64) -> Result<Output, String> {
+    within(secs, run_ssh(h, script, Some(input))).await
+}
+
+async fn within(secs: u64, work: impl std::future::Future<Output = Result<Output, String>>) -> Result<Output, String> {
+    tokio::time::timeout(std::time::Duration::from_secs(secs), work)
+        .await
+        .map_err(|_| format!("No answer within {secs} seconds"))?
 }
 
 async fn run_ssh(h: &SharedHandle, cmd: &str, input: Option<&[u8]>) -> Result<Output, String> {
@@ -123,31 +139,17 @@ async fn run_ssh(h: &SharedHandle, cmd: &str, input: Option<&[u8]>) -> Result<Ou
 }
 
 #[cfg(not(target_os = "android"))]
-async fn run_local(cmd: &str, input: Option<&[u8]>) -> Result<Output, String> {
-    use tokio::io::AsyncWriteExt;
+async fn run_local(args: &[String]) -> Result<Output, String> {
+    let (program, rest) = args.split_first().ok_or("No command to run")?;
+    // Looked up on PATH first, which also finds the .cmd shims some Windows
+    // package managers install.
+    let path = which::which(program).map_err(|e| format!("Could not run {program}: {e}"))?;
+    let mut c = tokio::process::Command::new(path);
+    c.args(rest).stdin(std::process::Stdio::null());
+    // No console window flashing up behind Reach.
     #[cfg(windows)]
-    let mut c = {
-        let mut c = tokio::process::Command::new("cmd");
-        c.args(["/C", cmd]);
-        // No console window flashing up behind Reach.
-        c.creation_flags(0x0800_0000);
-        c
-    };
-    #[cfg(not(windows))]
-    let mut c = {
-        let mut c = tokio::process::Command::new("sh");
-        c.args(["-c", cmd]);
-        c
-    };
-    c.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
-    let mut child = c.spawn().map_err(|e| e.to_string())?;
-    if let Some(mut stdin) = child.stdin.take() {
-        if let Some(bytes) = input {
-            stdin.write_all(bytes).await.map_err(|e| e.to_string())?;
-        }
-        // Dropped here: end of input.
-    }
-    let o = child.wait_with_output().await.map_err(|e| e.to_string())?;
+    c.creation_flags(0x0800_0000);
+    let o = c.output().await.map_err(|e| format!("Could not run {program}: {e}"))?;
     Ok(Output {
         code: o.status.code().map(|c| c as u32),
         stdout: String::from_utf8_lossy(&o.stdout).into(),
@@ -156,7 +158,7 @@ async fn run_local(cmd: &str, input: Option<&[u8]>) -> Result<Output, String> {
 }
 
 #[cfg(target_os = "android")]
-async fn run_local(_cmd: &str, _input: Option<&[u8]>) -> Result<Output, String> {
+async fn run_local(_args: &[String]) -> Result<Output, String> {
     Err("A phone has no container engine of its own; choose a server.".into())
 }
 
@@ -204,7 +206,7 @@ pub(crate) async fn open(engine: Engine, ssh: Option<(SharedHandle, Option<Headl
         Some((h, keep)) => (Shell::Ssh(h), keep),
         None => (Shell::Local, None),
     };
-    let check = shell.run(&format!("{} version --format '{{{{.Server.Version}}}}'", engine.cli()), 30).await?;
+    let check = shell.run(&words(&[engine.cli(), "version", "--format", "{{.Server.Version}}"]), 30).await?;
     if !check.ok() {
         return Err(check.failure(&format!("{} on this host", engine.cli())));
     }
@@ -226,7 +228,7 @@ pub(crate) async fn open(engine: Engine, ssh: Option<(SharedHandle, Option<Headl
     let docker = docker.negotiate_version().await.map_err(|e| format!("The engine did not answer: {e}"))?;
     let v = docker.version().await.map_err(|e| e.to_string())?;
     let compose = shell
-        .run(&format!("{} compose version", engine.cli()), 30)
+        .run(&words(&[engine.cli(), "compose", "version"]), 30)
         .await
         .map(|o| o.ok())
         .unwrap_or(false);
@@ -243,7 +245,7 @@ pub(crate) async fn open(engine: Engine, ssh: Option<(SharedHandle, Option<Headl
 
 /// Podman's API socket, as `podman system connection` finds it.
 async fn podman_socket(shell: &Shell) -> Result<String, String> {
-    let o = shell.run("podman info --format '{{.Host.RemoteSocket.Path}}'", 30).await?;
+    let o = shell.run(&words(&["podman", "info", "--format", "{{.Host.RemoteSocket.Path}}"]), 30).await?;
     if !o.ok() {
         return Err(o.failure("podman info"));
     }
@@ -256,7 +258,7 @@ async fn podman_socket(shell: &Shell) -> Result<String, String> {
     // itself is the answer. (A Windows named pipe is not a file; it is left
     // to the connection to find out.)
     if path.starts_with('/') {
-        let there = shell.run(&format!("test -S {}", sh_quote(&path)), 30).await?;
+        let there = shell.run(&words(&["test", "-S", &path]), 30).await?;
         if !there.ok() {
             return Err(format!(
                 "Podman's API socket ({path}) is not running. On the server: systemctl --user enable --now podman.socket"

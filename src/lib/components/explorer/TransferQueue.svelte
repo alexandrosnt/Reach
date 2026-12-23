@@ -133,7 +133,7 @@
 	}
 
 	.transfer-item.error {
-		background-color: rgba(255, 69, 58, 0.06);
+		background-color: color-mix(in srgb, var(--color-danger) 6%, transparent);
 	}
 
 	.transfer-row {
