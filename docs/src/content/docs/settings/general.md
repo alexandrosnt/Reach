@@ -19,7 +19,11 @@ The shell used for local terminal tabs. Options: Bash, Zsh, PowerShell, CMD. On 
 
 ### Startup Behavior
 
-Toggle "Open last session" to restore your tabs from the previous session when the app starts.
+Turn on "Restore tabs on startup" to open the tabs you had when Reach last closed, in the same order. It is off by default.
+
+The tabs open once your vault is unlocked, and each session logs in by itself with its saved password, key or agent. A session that needs something typed asks for it, and a server that can't be reached keeps its tab, with a Reconnect button. Local terminals open as new shells.
+
+Only the list of sessions is kept on the device; passwords stay in the vault. Quick Connect logins and shells inside containers are not restored: save the session to have it open again. Tab groups and split view are not restored either.
 
 ### Minimize to Tray
 

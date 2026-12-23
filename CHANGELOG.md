@@ -2,6 +2,12 @@
 
 All notable changes to Reach are documented here.
 
+## Unreleased
+- **Reach opens the tabs you had last time** — "Restore tabs on startup" in Settings > General was saved but nothing ever read it, so Reach always started empty. With it on, the tabs from the last run open again in the same order as soon as the vault is unlocked, and each session logs in by itself with its saved password, key or agent. SSH, RDP, VNC, WSL and local tabs are restored; a session that needs something typed asks for it, and a server that can't be reached keeps its tab, with a Reconnect button. The list is saved as tabs open and close, so it survives a crash, and holds session ids only: logins stay in the vault. Quick Connect logins are not restored, as their password is never kept. Off by default.
+- **The restore switch stays where you put it** — Exporting a backup left a copy of the setting in the vault, which was read back over the real one at every unlock. Changing the switch now updates that copy too.
+- **The assistant and sharing keep working after a reconnect** — A reconnected SSH tab has a new connection id, but its screen was still offered under the old one, so both read an empty terminal. Closing a tab while it reconnects now also calls the connect off, instead of leaving a connection open with no tab.
+- No i18n keys added or removed. 2619 keys per locale.
+
 ## v0.9.5
 - **RDP: names of copied files are checked** — Files copied on a remote desktop are only received when every name is a plain one. On Windows a hostile server could name a file so that it was written outside the clipboard folder.
 - **Containers and Helm: no shell in between** — Compose and Helm on this computer are now started directly. On Windows they went through cmd.exe, which ignores the quotes Reach put around names, so an image with a crafted project label could run a command when its project was started or stopped. A project's Compose files must also be on the host itself, never a Git, OCI or network share address taken from a label.
