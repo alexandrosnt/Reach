@@ -53,6 +53,9 @@ async fn login(password: &str) -> Result<(), String> {
 #[tokio::test]
 #[ignore = "needs a Windows server with Remote Desktop"]
 async fn live_rdp_login() {
+    // As the app does at start (lib.rs): rustls needs a provider chosen.
+    #[expect(deprecated, reason = "the provider the app installs")]
+    let _ = rustls::crypto::ring::default_provider().install_default();
     let password = std::env::var("REACH_RDP_PASSWORD").expect("set REACH_RDP_PASSWORD");
     login(&password).await.unwrap();
     let refused = login("not the password").await.unwrap_err();
