@@ -126,8 +126,6 @@ jobs:
           $env:REACH_RDP_PASSWORD = $password
           cargo test --lib -- --ignored --nocapture live_rdp_login
 
-      # Each platform compiles its own code (Windows Hello, Touch ID, USB
-      # security keys), so each one is linted: no warning gets merged.
       - name: Setup Go
         uses: actions/setup-go@v7
         with:
@@ -144,6 +142,8 @@ jobs:
           done
           cd src-tauri && cargo test --lib go_ -- --ignored
 
+      # Each platform compiles its own code (Windows Hello, Touch ID, USB
+      # security keys), so each one is linted: no warning gets merged.
       - name: Clippy
         working-directory: src-tauri
         run: cargo clippy --lib --tests -- -D warnings
