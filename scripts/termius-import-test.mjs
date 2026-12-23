@@ -11,7 +11,9 @@ import {
 	parseTermiusSnapshot,
 	termiusFolderPath,
 	findExistingTermiusHost,
-	findTermiusFolder
+	findTermiusFolder,
+	secretsNeeded,
+	termiusSshLines
 } from '../src/lib/sessions/termius-import.ts';
 
 let failures = 0;
@@ -23,13 +25,16 @@ const check = (name, cond, extra = '') => {
 	}
 };
 const section = (s) => console.log(`\n${s}`);
+// As the scan gives them: a secret is only said to be there.
+const SECRETS = ['password', 'private_key', 'passphrase'];
+const hidden = (row) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, SECRETS.includes(k) ? true : v]));
 const record = (dbName, termiusId, decrypted, foreignKeys = {}, foreignKeyArrays = {}) => ({
 	dbName,
 	termiusId,
 	status: 'SYNCHRONIZED',
 	foreignKeys,
 	foreignKeyArrays,
-	decrypted
+	decrypted: hidden(decrypted)
 });
 const snapshot = (records) => ({ version: 1, source: 'test', records });
 const parse = (records) => parseTermiusSnapshot(snapshot(records));
@@ -78,12 +83,14 @@ section('hosts, credentials and keys');
 	check('a port stored as text is read', db.port === 2200);
 	check('a host with no label falls back to its address', nopass.name === '10.0.0.12');
 	check('the username comes from the identity', web.username === 'root' && db.username === 'admin');
-	check('a linked key wins, with its password kept as a fallback', web.auth.type === 'key' && web.auth.keyId === 40 && web.auth.password === 'hunter2');
-	check('a password identity stays a password', db.auth.type === 'password' && db.auth.password === 'dbpass');
+	check('a linked key wins, with its password kept as a fallback', web.auth.type === 'key' && web.auth.keyId === 40 && web.auth.passwordFrom?.termiusId === 30);
+	check('a password identity stays a password', db.auth.type === 'password' && db.auth.passwordFrom.termiusId === 31);
 	check('an identity with neither still imports, prompt at connect', nopass.auth.type === 'none');
 	check('the OS name is carried', web.os === 'debian');
 	check('only keys with private material are listed', result.data.keys.length === 1 && result.data.keys[0].name === 'Deploy');
-	check('the key passphrase is carried', result.data.keys[0].passphrase === 'keypass');
+	check('only the secrets of the chosen hosts are asked for',
+		JSON.stringify(secretsNeeded([web])) === '[{"dbName":"keys","termiusId":40},{"dbName":"ssh_identities","termiusId":30}]');
+	check('a host with nothing saved asks for none', secretsNeeded([nopass]).length === 0);
 }
 
 section('folders and tags');
@@ -137,6 +144,65 @@ section('jump chains');
 	check('a hop keeps its port and username', target && target.jumps[0].port === 2022 && target.jumps[0].username === 'jump');
 	check('a hop key is referenced too', target && target.jumps[0].auth.type === 'key' && target.jumps[0].auth.keyId === 300);
 	check('a hop password stays a password', target && target.jumps[1].auth.type === 'password');
+}
+
+section('jump hosts that cannot be resolved');
+{
+	const target = (chain) => parse([
+		record('hosts', 1, { address: '10.0.0.5', label: 'Target' }, { ssh_config: 100 }),
+		record('ssh_configs', 100, {}),
+		record('hosts', 2, { address: '10.0.0.2', label: 'Bastion' }),
+		record('hosts', 3, { label: 'No address' }),
+		chain
+	]).data.hosts.find((h) => h.name === 'Target');
+	const chain = (hops) => record('host_chains', 102, {}, { ssh_config: 100 }, { hosts_chain: hops });
+	check('a full chain is importable', target(chain([2])).missingJump === false);
+	check('a hop that is gone is not left out in silence', target(chain([2, 99])).missingJump === true);
+	check('nor one with no address', target(chain([3])).missingJump === true);
+	check('nor a chain in a shape we do not know', target(record('host_chains', 102, { hosts_chain: ['x'] }, { ssh_config: 100 })).missingJump === true);
+	check("a hop's secrets are asked for with the host's", secretsNeeded([{ auth: { type: 'none' }, jumps: [{ auth: { type: 'password', passwordFrom: { dbName: 'ssh_identities', termiusId: 5 } } }] }]).length === 1);
+}
+
+section('settings and groups');
+{
+	const hosts = parse([
+		record('hosts', 1, { address: 'a', label: 'A' }, { ssh_config: 10 }),
+		record('hosts', 2, { address: 'b', label: 'B' }, { ssh_config: 3 }),
+		record('ssh_configs', 3, {}),
+		record('ssh_configs', 10, {}),
+		record('settings', 5, { port: 1111 }, { ssh_config: 10 }),
+		record('settings', 10, { port: 2222, proxycommand: 'for-b' }, { ssh_config: 3 })
+	]).data.hosts;
+	check("settings whose id is another host's ssh_config do not reach it", hosts[0].port === 1111 && hosts[0].proxyCommand === null);
+	check('and still reach their own', hosts[1].port === 2222 && hosts[1].proxyCommand === 'for-b');
+
+	const grouped = parse([
+		record('hosts', 1, { address: 'plain', label: '1' }, { group: 7 }),
+		record('hosts', 2, { address: 'own', label: '2', port: 23 }, { group: 7, ssh_config: 20 }),
+		record('ssh_configs', 20, {}, { identity: 21 }),
+		record('ssh_identities', 21, { username: 'me' }),
+		record('groups', 7, { label: 'Inner' }, { parent_group: 8 }),
+		record('groups', 8, { label: 'Outer' }, { parent_group: 7, ssh_config: 30 }),
+		record('ssh_configs', 30, { port: 2200 }, { identity: 31 }),
+		record('ssh_identities', 31, { username: 'deploy', password: 'x' })
+	]).data.hosts;
+	check('a host takes the port and login of the groups it is in', grouped[0].port === 2200 && grouped[0].username === 'deploy' && grouped[0].auth.type === 'password');
+	check("its own come first, and a group's password is not used for another user", grouped[1].port === 23 && grouped[1].username === 'me' && grouped[1].auth.type === 'none');
+}
+
+section('SSH options');
+{
+	const [host] = parse([
+		record('hosts', 1, { address: 'a' }, { ssh_config: 2 }),
+		record('ssh_configs', 2, {
+			agent_forwarding: true,
+			env_variables: JSON.stringify({ A: '1', B: 'x "y"', C: '50%', D: '${HOME}/x', E: 'a\nb' })
+		})
+	]).data.hosts;
+	check('every variable is on the one SetEnv line, escaped',
+		termiusSshLines(host).join('|') === String.raw`ForwardAgent yes|SetEnv A=1 B="x \"y\"" C=50%% E="a b"`, termiusSshLines(host).join('|'));
+	check('a value that would send a variable of this computer is left out and named', host.skippedEnv.join() === 'D');
+	check('what could not be read is reported', parseTermiusSnapshot({ ...snapshot([record('hosts', 1, { address: 'a' })]), unreadable: 3 }).data.unreadable === 3);
 }
 
 section('newer Termius shapes');

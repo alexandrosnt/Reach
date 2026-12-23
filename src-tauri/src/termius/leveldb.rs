@@ -356,11 +356,38 @@ mod tests {
     }
 
     #[test]
-    fn a_record_key_names_its_database_and_object_store() {
-        let key = vec![0x00, 0x0b, 0x01, 0x01, 0x03];
-        assert_eq!(key[1], 0x0b);
-        assert_eq!(key[2], 0x01);
-        assert_eq!(key[3], 0x01);
+    fn a_row_is_read_with_the_name_of_its_store() {
+        let name: Vec<u8> = "hosts".encode_utf16().flat_map(u16::to_be_bytes).collect();
+        let rows: [(&[u8], &[u8]); 3] = [
+            (&[0x00, 0x0b, 0x00, 0x00, 0x32, 0x01, 0x00], &name),
+            (&[0x00, 0x0b, 0x01, 0x01, 0x03], &[0x01, b'r', b'o', b'w']),
+            // An index entry, not a row.
+            (&[0x00, 0x0b, 0x01, 0x1e, 0x03], &[0x01, b'n', b'o']),
+        ];
+        let mut batch = 1u64.to_le_bytes().to_vec();
+        batch.extend_from_slice(&(rows.len() as u32).to_le_bytes());
+        for (key, value) in rows {
+            batch.push(1);
+            batch.push(key.len() as u8);
+            batch.extend_from_slice(key);
+            batch.push(value.len() as u8);
+            batch.extend_from_slice(value);
+        }
+        let mut log = vec![0u8; 4];
+        log.extend_from_slice(&(batch.len() as u16).to_le_bytes());
+        log.push(1);
+        log.extend_from_slice(&batch);
+
+        let dir = std::env::temp_dir().join(format!("reach-termius-log-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("000001.log"), log).unwrap();
+        let records = read_records(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let records = records.unwrap();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].db_name, "hosts");
+        assert_eq!(records[0].value, b"row");
     }
 
     #[test]

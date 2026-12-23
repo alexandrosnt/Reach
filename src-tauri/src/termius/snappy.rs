@@ -10,7 +10,7 @@ pub(super) fn decompress(input: &[u8]) -> Option<Vec<u8>> {
     let mut at = 0usize;
     let (expected, used) = read_varint(input, at)?;
     at = used;
-    let expected = usize::try_from(expected).ok()?;
+    let expected = usize::try_from(expected).ok().filter(|n| *n <= super::MAX_ROW)?;
 
     let mut out: Vec<u8> = Vec::with_capacity(expected.min(1 << 24));
     while at < input.len() {
@@ -125,9 +125,9 @@ mod tests {
 
     #[test]
     fn bad_offsets_are_refused() {
-        let mut block = vec![8u8, ((4 - 1) << 2) | 0];
+        let mut block = vec![8u8, (4 - 1) << 2];
         block.extend_from_slice(b"abcd");
-        block.push(0x01 | ((4 - 4) << 2));
+        block.push(0x01);
         block.push(0);
         assert_eq!(decompress(&block), None);
     }

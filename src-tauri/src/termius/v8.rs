@@ -13,10 +13,18 @@ use serde_json::{Map, Number, Value};
 const BLINK_TRAILER_TAG: u8 = 0xfe;
 const BLINK_TRAILER_LEN: usize = 1 + 8 + 4;
 
+/// Termius nests two or three levels. Each level is a call, so without a limit
+/// a damaged value could overflow the stack, which ends the whole app.
+const MAX_DEPTH: usize = 64;
+
 /// Decode one IndexedDB value into JSON. Returns `None` for anything that is
 /// not an object, or that uses a tag this reader does not know.
 pub(super) fn decode_envelope(bytes: &[u8]) -> Option<Value> {
-    let mut reader = Reader { bytes, at: 0 };
+    let mut reader = Reader {
+        bytes,
+        at: 0,
+        depth: 0,
+    };
     reader.skip_headers()?;
     if reader.byte()? != b'o' {
         return None;
@@ -27,6 +35,7 @@ pub(super) fn decode_envelope(bytes: &[u8]) -> Option<Value> {
 struct Reader<'a> {
     bytes: &'a [u8],
     at: usize,
+    depth: usize,
 }
 
 impl<'a> Reader<'a> {
@@ -113,11 +122,21 @@ impl<'a> Reader<'a> {
             b'0' | b'_' => Some(Value::Null),
             b'T' => Some(Value::Bool(true)),
             b'F' => Some(Value::Bool(false)),
-            b'o' => self.object(),
-            b'A' => self.array(b'$'),
-            b'a' => self.array(b'@'),
+            b'o' => self.nested(Self::object),
+            b'A' => self.nested(|reader| reader.array(b'$')),
+            b'a' => self.nested(|reader| reader.array(b'@')),
             _ => None,
         }
+    }
+
+    fn nested(&mut self, read: impl FnOnce(&mut Self) -> Option<Value>) -> Option<Value> {
+        if self.depth == MAX_DEPTH {
+            return None;
+        }
+        self.depth += 1;
+        let value = read(self);
+        self.depth -= 1;
+        value
     }
 
     fn object(&mut self) -> Option<Value> {
@@ -277,6 +296,16 @@ mod tests {
             chain.iter().filter_map(|v| v.as_i64()).collect::<Vec<_>>(),
             [2, 3]
         );
+    }
+
+    #[test]
+    fn endless_nesting_is_refused() {
+        let mut bytes = envelope();
+        key("a", &mut bytes);
+        for _ in 0..1_000_000 {
+            bytes.extend_from_slice(&[b'A', 1]);
+        }
+        assert!(decode_envelope(&bytes).is_none());
     }
 
     #[test]

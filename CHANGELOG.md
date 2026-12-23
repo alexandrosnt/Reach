@@ -2,6 +2,10 @@
 
 All notable changes to Reach are documented here.
 
+## Unreleased
+- **Import from Termius** — Sessions › Import now reads Termius's database on this computer, since Termius has no export of its own. Hosts, groups, jump hosts, tags, snippets, passwords and private keys come across; anything already saved is not imported twice. The dialog first gets the list without any secret in it, and passwords and keys are read only for the hosts picked, straight into the vault. What can't be imported faithfully is shown instead of guessed: a host whose jump host is missing can't be picked, since it would connect another way and offer its password there, and entries that can't be decrypted are counted. An imported ProxyCommand or agent forwarding waits for approval, as any other. Desktop only. Contributed by @rilcydev (#193).
+- 23 new i18n keys added across all 10 locales. 2632 keys per locale.
+
 ## v0.9.3
 - **RDP: NumLock, CapsLock and ScrollLock follow your keyboard** — A new remote session starts with its own lock state, and Reach never told it yours, so the keypad could type arrows with NumLock on and CapsLock could be inverted for the whole session. Reach now sends the local state with the RDP synchronize event, as mstsc does: when a session connects, when it gets the focus and whenever a lock key changes, to every open RDP session. Lock keys are no longer sent as keys, so they can't toggle the remote twice. On Linux, where WebKit doesn't report NumLock, Reach reads it from the keyboard LED; a Mac keyboard has no NumLock, so it counts as on. Reported by @ecotwist (#179); Linux fixes by @rsipka (#181).
 - **RDP: a held key repeats** — Holding a key typed one character. An RDP server doesn't repeat a held key itself; the client sends it again for each repeat, as mstsc does, and Reach now does too. VNC is unchanged. Reported by @ecotwist (#178).

@@ -442,6 +442,7 @@ pub fn run() {
             sshconfig_exists,
             ssh_options_report,
             termius::termius_scan,
+            termius::termius_secrets,
             ssh_key_import,
             ssh_key_list,
             ssh_key_update,

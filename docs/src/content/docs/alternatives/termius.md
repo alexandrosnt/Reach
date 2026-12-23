@@ -26,6 +26,15 @@ Reach does that everyday work for free, with everything included and the source 
 | Live terminal sharing | [Yes](/features/session-sharing/), free, peer to peer, end-to-end encrypted | Multiplayer, paid plans |
 | Telemetry | [None](/privacy/) | See Termius's privacy policy |
 
+## Bringing your hosts over
+
+In the Sessions sidebar, click **+** and choose **Import from Termius** (desktop only). Termius has no export, so Reach reads its database on this computer. Sign in to Termius here once first.
+
+- **Imported:** hosts, groups as folders, jump hosts, tags, snippets, saved passwords and private keys. A host with no port or login of its own takes its group's.
+- **Your secrets:** passwords and keys are read only for the hosts you pick, and go into Reach's encrypted vault.
+- **Waits for your approval:** an imported ProxyCommand or agent forwarding does nothing until you allow it in the session's SSH options.
+- **Not imported:** port-forwarding rules, startup commands, and a host whose jump host is missing from Termius's data. The dialog says which hosts those are.
+
 ## Also in Reach
 
 Everything below is in the free app. Most of it works on Android too; where it doesn't, it says so.

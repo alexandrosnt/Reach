@@ -125,43 +125,99 @@ impl Drop for TempCopy {
     }
 }
 
-/// Copy every file of `src` into a fresh temporary directory. LevelDB's LOCK
-/// file is skipped: it exists to keep two writers apart, and copying it would
-/// recreate the lock in a directory only this import reads.
-pub(super) fn copy_to_temp(src: &Path) -> Result<TempCopy, String> {
-    let path = std::env::temp_dir().join(format!("reach-termius-{}", uuid::Uuid::new_v4()));
-    if path.exists() {
-        let _ = std::fs::remove_dir_all(&path);
+/// Whether an import reads this file. LevelDB's lock, manifest and text logs
+/// are not needed. Neither is SQLite's `-shm`, which is rebuilt from the `-wal`
+/// and which Windows does not let others read while Termius has it locked.
+fn is_data(kind: StoreKind, name: &str) -> bool {
+    match kind {
+        StoreKind::LevelDb => [".ldb", ".sst", ".log"].iter().any(|end| name.ends_with(end)),
+        StoreKind::Sqlite => !name.ends_with("-shm"),
     }
-    std::fs::create_dir_all(&path)
-        .map_err(|e| format!("Could not create a temporary folder for the import: {e}"))?;
-    // The database holds other people's encrypted secrets; keep the copy to
-    // this user only (umask would normally be enough, this does not rely on it).
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700));
-    }
+}
 
-    let entries = std::fs::read_dir(src).map_err(|e| {
-        format!(
-            "Could not read Termius's database folder {}: {e}",
-            src.display()
-        )
-    })?;
+/// Copy a store's data files into a fresh temporary directory. All of them or
+/// none: with one missing, the import would show old rows, or fewer, as if
+/// they were all there is.
+pub(super) fn copy_to_temp(store: &Store) -> Result<TempCopy, String> {
+    // A running Termius may delete a file between the listing and the copy.
+    // The next listing has the file that replaced it.
+    let mut attempts = 3;
+    loop {
+        attempts -= 1;
+        match try_copy(store) {
+            Err(e) if attempts > 0 => {
+                tracing::debug!("Copying Termius's database again: {e}");
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+            result => return result,
+        }
+    }
+}
+
+fn try_copy(store: &Store) -> Result<TempCopy, String> {
+    let copy = TempCopy {
+        path: std::env::temp_dir().join(format!("reach-termius-{}", uuid::Uuid::new_v4())),
+    };
+    let builder = std::fs::DirBuilder::new();
+    // The copy holds encrypted secrets: for this user only, from the start.
+    #[cfg(unix)]
+    let builder = {
+        use std::os::unix::fs::DirBuilderExt;
+        let mut builder = builder;
+        builder.mode(0o700);
+        builder
+    };
+    builder
+        .create(&copy.path)
+        .map_err(|e| format!("Could not create a temporary folder for the import: {e}"))?;
+
+    let unreadable = |path: &Path, e: std::io::Error| format!("Could not read {}: {e}", path.display());
     let mut copied = 0usize;
-    for entry in entries.flatten() {
-        if entry.file_name().to_string_lossy() == "LOCK" {
+    for entry in std::fs::read_dir(&store.dir).map_err(|e| unreadable(&store.dir, e))? {
+        let entry = entry.map_err(|e| unreadable(&store.dir, e))?;
+        let path = entry.path();
+        let is_file = entry.file_type().map_err(|e| unreadable(&path, e))?.is_file();
+        if !is_file || !is_data(store.kind, &entry.file_name().to_string_lossy()) {
             continue;
         }
-        let target = path.join(entry.file_name());
-        if std::fs::copy(entry.path(), target).is_ok() {
-            copied += 1;
-        }
+        std::fs::copy(&path, copy.path.join(entry.file_name())).map_err(|e| unreadable(&path, e))?;
+        copied += 1;
     }
     if copied == 0 {
-        let _ = std::fs::remove_dir_all(&path);
         return Err("Termius's database folder is empty.".to_string());
     }
-    Ok(TempCopy { path })
+    Ok(copy)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_data_files_are_copied_and_the_copy_is_removed() {
+        let dir = std::env::temp_dir().join(format!("reach-termius-src-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        for name in ["000003.log", "000005.ldb", "LOCK", "LOG", "MANIFEST-000001"] {
+            std::fs::write(dir.join(name), name).unwrap();
+        }
+        let copy = copy_to_temp(&Store { kind: StoreKind::LevelDb, dir: dir.clone() }).unwrap();
+        let mut names: Vec<_> = std::fs::read_dir(copy.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["000003.log", "000005.ldb"]);
+
+        let path = copy.path().to_path_buf();
+        drop(copy);
+        assert!(!path.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sqlite_keeps_its_write_ahead_log_and_not_the_shared_memory() {
+        assert!(is_data(StoreKind::Sqlite, "abc"));
+        assert!(is_data(StoreKind::Sqlite, "abc-wal"));
+        assert!(!is_data(StoreKind::Sqlite, "abc-shm"));
+    }
 }

@@ -5,21 +5,26 @@
 	 * There is no Termius export: the dialog asks the Rust side to read the
 	 * local database, decrypt it, and return rows. This component joins them,
 	 * lets people pick what comes across, and saves hosts through the same
-	 * commands the session editor uses. Passwords and private keys go straight
-	 * into the encrypted vault; they are never written to a file by Reach.
+	 * commands the session editor uses. Passwords and private keys are read
+	 * only for the hosts picked, when the import starts, and go straight into
+	 * the encrypted vault; they are never written to a file by Reach.
 	 */
 	import Modal from '#lib/components/shared/Modal.svelte';
 	import Button from '#lib/components/shared/Button.svelte';
-	import { termiusScan } from '#lib/ipc/termius.js';
+	import { termiusScan, termiusSecrets } from '#lib/ipc/termius.js';
 	import {
 		parseTermiusSnapshot,
 		termiusFolderPath,
 		findExistingTermiusHost,
 		findTermiusFolder,
+		secretsNeeded,
+		termiusSshLines,
 		type TermiusAuth,
 		type TermiusHost,
 		type TermiusImport,
-		type TermiusKey
+		type TermiusKey,
+		type TermiusSecret,
+		type TermiusSecretRef
 	} from '#lib/sessions/termius-import.js';
 	import {
 		sessionCreate,
@@ -83,7 +88,7 @@
 			return fields.some((field) => field.toLowerCase().includes(query));
 		});
 	});
-	const selectableHosts = $derived(shownHosts.filter((host) => !isSaved(host)));
+	const selectableHosts = $derived(shownHosts.filter((host) => !isSaved(host) && !host.missingJump));
 	const selectedCount = $derived(selected.size);
 	const canImport = $derived(selectedCount > 0 && !busy);
 	const hasSshOptions = $derived(
@@ -134,7 +139,10 @@
 			const snapshot = await termiusScan();
 			const parsed = parseTermiusSnapshot(snapshot);
 			if (!parsed.ok) {
-				error = parsed.detail;
+				error =
+					parsed.error === 'no_hosts'
+						? t('session.import_no_hosts')
+						: t('session.termius_unsupported');
 				return;
 			}
 			const [sessions, folderList, keyList, snippetList_] = await Promise.all([
@@ -150,7 +158,7 @@
 			savedSnippets = snippetList_;
 			selected = new Set(
 				parsed.data.hosts
-					.filter((host) => !findExistingTermiusHost(host, sessions))
+					.filter((host) => !host.missingJump && !findExistingTermiusHost(host, sessions))
 					.map((host) => host.id)
 			);
 		} catch (err) {
@@ -172,7 +180,9 @@
 		return keys.find((key) => key.id === auth.keyId);
 	}
 
-	async function importNeededKeys(chosen: TermiusHost[]): Promise<Map<number, string>> {
+	type SecretOf = (row: TermiusSecretRef | null) => TermiusSecret | undefined;
+
+	async function importNeededKeys(chosen: TermiusHost[], secretOf: SecretOf): Promise<Map<number, string>> {
 		const needed = new Map<number, TermiusKey>();
 		const consider = (auth: TermiusAuth): void => {
 			const key = termiusKeyFor(auth);
@@ -192,11 +202,12 @@
 				continue;
 			}
 			try {
+				const secret = secretOf({ dbName: 'keys', termiusId: key.id });
 				const stored = await sshKeyImport({
 					name: key.name,
-					privateKey: key.privateKey,
+					privateKey: secret?.privateKey ?? undefined,
 					publicKey: key.publicKey ?? undefined,
-					passphrase: key.passphrase ?? undefined
+					passphrase: secret?.passphrase ?? undefined
 				});
 				savedKeys = [...savedKeys, stored];
 				keyIdByTermiusId.set(key.id, stored.id);
@@ -207,23 +218,13 @@
 		return keyIdByTermiusId;
 	}
 
-	function authFor(auth: TermiusAuth, keyIds: Map<number, string>): AuthMethod {
+	function authFor(auth: TermiusAuth, keyIds: Map<number, string>, secretOf: SecretOf): AuthMethod {
 		if (auth.type === 'key') {
 			const keyId = keyIds.get(auth.keyId);
 			if (keyId) return { type: 'Key', key_id: keyId };
-			if (auth.password) return { type: 'Password', password: auth.password };
-			return { type: 'Password' };
 		}
-		if (auth.type === 'password') {
-			return { type: 'Password', password: auth.password ?? undefined };
-		}
-		return { type: 'Password' };
-	}
-
-	/** Quote an ssh_config argument the way OpenSSH parses one. */
-	function sshArgument(value: string): string {
-		if (!/[\s"'\\]/.test(value)) return value;
-		return `"${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
+		if (auth.type === 'none') return { type: 'Password' };
+		return { type: 'Password', password: secretOf(auth.passwordFrom)?.password ?? undefined };
 	}
 
 	async function folderFor(
@@ -286,7 +287,18 @@
 		hostFailures = [];
 
 		const chosen = hosts.filter((host) => selected.has(host.id));
-		const keyIds = await importNeededKeys(chosen);
+		let secrets: TermiusSecret[] = [];
+		try {
+			const needed = secretsNeeded(chosen);
+			if (needed.length > 0) secrets = await termiusSecrets(needed);
+		} catch (err) {
+			error = String(err);
+			importing = false;
+			return;
+		}
+		const secretOf: SecretOf = (row) =>
+			secrets.find((s) => s.dbName === row?.dbName && s.termiusId === row.termiusId);
+		const keyIds = await importNeededKeys(chosen, secretOf);
 		const created = new Map<string, string>();
 		const creating = new Set<string>();
 		const failures: { name: string; error: string }[] = [];
@@ -301,19 +313,10 @@
 								host: hop.host,
 								port: hop.port,
 								username: hop.username,
-								auth_method: authFor(hop.auth, keyIds)
+								auth_method: authFor(hop.auth, keyIds, secretOf)
 							}))
 						: null;
-				const sshLines: string[] = [];
-				if (host.forwardAgent) sshLines.push('ForwardAgent yes');
-				if (host.proxyCommand) {
-					sshLines.push(`ProxyCommand ${host.proxyCommand.replace(/[\r\n]+/g, ' ')}`);
-				}
-				for (const entry of host.env) {
-					sshLines.push(
-						`SetEnv ${entry.key}=${sshArgument(entry.value.replace(/[\r\n]+/g, ' '))}`
-					);
-				}
+				const sshLines = termiusSshLines(host);
 				const sshOptions: SshOptions | null = sshLines.length > 0 ? { lines: sshLines } : null;
 
 				await sessionCreate({
@@ -321,7 +324,7 @@
 					host: host.host,
 					port: host.port,
 					username: host.username,
-					authMethod: authFor(host.auth, keyIds),
+					authMethod: authFor(host.auth, keyIds, secretOf),
 					folderId,
 					vaultId: target,
 					tags: ['termius', ...host.tags.filter((tag) => tag !== 'termius')],
@@ -426,6 +429,14 @@
 				{/if}
 			</div>
 
+			{#if error}
+				<div class="import-error" role="alert">{error}</div>
+			{/if}
+			{#if imported.unreadable > 0}
+				<div class="import-error" role="alert">
+					{t('session.termius_unreadable', { count: String(imported.unreadable) })}
+				</div>
+			{/if}
 			{#if keyFailures.length > 0}
 				<div class="import-error" role="alert">
 					<strong>{t('session.termius_keys_failed', { count: String(keyFailures.length) })}</strong>
@@ -490,12 +501,12 @@
 				<div class="host-list">
 					{#each shownHosts as host (host.id)}
 						{@const saved = isSaved(host)}
-						<label class="host-row" class:disabled={saved} class:on={selected.has(host.id)}>
+						<label class="host-row" class:disabled={saved || host.missingJump} class:on={selected.has(host.id)}>
 							<input
 								class="host-check"
 								type="checkbox"
 								checked={selected.has(host.id)}
-								disabled={saved || busy}
+								disabled={saved || host.missingJump || busy}
 								onchange={() => toggle(host.id)}
 							/>
 							<span class="host-info">
@@ -519,6 +530,14 @@
 										</span>
 									{/if}
 								</span>
+								{#if host.missingJump}
+									<span class="host-problem">{t('session.termius_jump_missing')}</span>
+								{/if}
+								{#if host.skippedEnv.length > 0}
+									<span class="host-problem">
+										{t('session.termius_env_skipped', { names: host.skippedEnv.join(', ') })}
+									</span>
+								{/if}
 								{#if host.tags.length > 0}
 									<span class="tags">
 										{#each host.tags as tag (tag)}<span class="tag">{tag}</span>{/each}
@@ -579,6 +598,11 @@
 		border-radius: var(--radius-btn);
 		overflow-wrap: anywhere;
 		white-space: pre-wrap;
+	}
+
+	.host-problem {
+		font-size: 0.6875rem;
+		color: var(--color-warning);
 	}
 
 	.import-error ul {

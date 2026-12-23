@@ -34,7 +34,9 @@ pub(super) async fn read_records(dir: &Path) -> Result<Vec<IdbRecord>, String> {
             Err(e) => errors.push(format!("{}: {e}", path.display())),
         }
     }
-    if records.is_empty() && !errors.is_empty() {
+    // One table missing is not a smaller import but a wrong one: without the
+    // host chains, hosts would come in with no jump host.
+    if !errors.is_empty() {
         return Err(errors.join("\n"));
     }
     Ok(records)
@@ -89,12 +91,11 @@ async fn read_database(path: &Path) -> Result<Vec<IdbRecord>, String> {
             Value::Blob(bytes) => bytes,
             _ => continue,
         };
-        if let Some(value) = decompress(compression, value) {
-            records.push(IdbRecord {
-                db_name: name.clone(),
-                value,
-            });
-        }
+        records.push(IdbRecord {
+            db_name: name.clone(),
+            // Left empty, a row that cannot be unpacked is counted as unreadable.
+            value: decompress(compression, value).unwrap_or_default(),
+        });
     }
     Ok(records)
 }
@@ -116,9 +117,10 @@ fn decompress(kind: i64, value: Vec<u8>) -> Option<Vec<u8>> {
             let mut out = Vec::new();
             ruzstd::decoding::StreamingDecoder::new(value.as_slice())
                 .ok()?
+                .take(super::MAX_ROW as u64 + 1)
                 .read_to_end(&mut out)
                 .ok()?;
-            Some(out)
+            (out.len() <= super::MAX_ROW).then_some(out)
         }
         2 => snappy::decompress(&value),
         _ => None,

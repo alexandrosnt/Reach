@@ -29,9 +29,14 @@ mod snappy;
 mod sqlite;
 mod v8;
 
-pub use extract::{TermiusRecord, TermiusSnapshot};
+pub use extract::{SecretRef, TermiusRecord, TermiusSecret, TermiusSnapshot};
 
-/// Read and decrypt Termius's local database.
+/// The largest a row may decompress to. Rows are a few KB; this only stops a
+/// damaged or crafted one from filling the memory.
+const MAX_ROW: usize = 64 * 1024 * 1024;
+
+/// Read Termius's local database for the import dialog. Passwords, private
+/// keys and passphrases stay here: a row only says which of them it has.
 ///
 /// There is no first-party export: this is the only source. Desktop only —
 /// another application's data directory and OS keychain are not reachable
@@ -40,6 +45,13 @@ pub use extract::{TermiusRecord, TermiusSnapshot};
 #[tracing::instrument]
 pub async fn termius_scan() -> Result<TermiusSnapshot, String> {
     extract::scan().await
+}
+
+/// The secrets of the rows the user chose to import, and of no others.
+#[tauri::command]
+#[tracing::instrument(skip_all)]
+pub async fn termius_secrets(rows: Vec<SecretRef>) -> Result<Vec<TermiusSecret>, String> {
+    extract::secrets(rows).await
 }
 
 /// One row from an IndexedDB object store, after the backend's own framing

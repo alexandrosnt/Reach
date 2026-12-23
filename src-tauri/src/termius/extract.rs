@@ -11,10 +11,10 @@ use super::v8;
 use super::IdbRecord;
 use crypto_secretbox::aead::{Aead, KeyInit};
 use crypto_secretbox::XSalsa20Poly1305;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 /// Termius's encrypted fields start with a version byte, then a 24-byte nonce,
 /// then ciphertext with a 16-byte Poly1305 tag.
@@ -22,6 +22,26 @@ const BLOB_VERSION: u8 = 0x04;
 const NONCE_LEN: usize = 24;
 const TAG_LEN: usize = 16;
 const HEADER_LEN: usize = 2 + NONCE_LEN;
+
+/// The stores the import joins. Termius keeps others (account, history, known
+/// hosts, …), and those are not even decrypted.
+const STORES: [&str; 12] = [
+    "hosts",
+    "ssh_configs",
+    "settings",
+    "groups",
+    "ssh_identities",
+    "keys",
+    "ssh_config_identities",
+    "host_chains",
+    "pf_rules",
+    "snippets",
+    "tags",
+    "tag_hosts",
+];
+
+/// Fields that never leave with a scan, only through `secrets`.
+const SECRETS: [&str; 3] = ["password", "private_key", "passphrase"];
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -41,7 +61,8 @@ pub struct TermiusRecord {
     /// Relations carried as arrays of ids (`host_chains.hosts_chain`).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub foreign_key_arrays: BTreeMap<String, Vec<i64>>,
-    /// Plaintext envelope fields merged with the decrypted blobs.
+    /// Plaintext envelope fields merged with the decrypted blobs. A secret is
+    /// `true` here, meaning there is one.
     pub decrypted: Value,
 }
 
@@ -50,23 +71,111 @@ pub struct TermiusSnapshot {
     pub version: u8,
     pub source: String,
     pub records: Vec<TermiusRecord>,
+    /// Rows and fields that could not be decoded or decrypted.
+    pub unreadable: usize,
 }
 
-/// Read Termius's local database and return every live row, decrypted.
+/// A row whose secrets are wanted.
+#[derive(Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SecretRef {
+    pub db_name: String,
+    pub termius_id: i64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TermiusSecret {
+    pub db_name: String,
+    pub termius_id: i64,
+    pub password: Option<String>,
+    pub private_key: Option<String>,
+    pub passphrase: Option<String>,
+}
+
+/// Read Termius's database without its secrets.
+pub(super) async fn scan() -> Result<TermiusSnapshot, String> {
+    let mut snapshot = read().await?;
+    for record in &mut snapshot.records {
+        hide_secrets(&mut record.decrypted);
+    }
+    Ok(snapshot)
+}
+
+/// Read the database again for the secrets of `wanted`. Nothing decrypted is
+/// kept between the two reads.
+pub(super) async fn secrets(wanted: Vec<SecretRef>) -> Result<Vec<TermiusSecret>, String> {
+    let snapshot = read().await?;
+    let mut found = Vec::new();
+    for mut record in snapshot.records {
+        let row = SecretRef {
+            db_name: record.db_name,
+            termius_id: record.termius_id,
+        };
+        if wanted.contains(&row) {
+            found.push(TermiusSecret {
+                db_name: row.db_name,
+                termius_id: row.termius_id,
+                password: take_text(&mut record.decrypted, "password"),
+                private_key: take_text(&mut record.decrypted, "private_key"),
+                passphrase: take_text(&mut record.decrypted, "passphrase"),
+            });
+        }
+        hide_secrets(&mut record.decrypted);
+    }
+    Ok(found)
+}
+
+fn take_text(body: &mut Value, field: &str) -> Option<String> {
+    match body.get_mut(field).map(Value::take) {
+        Some(Value::String(text)) if !text.trim().is_empty() => Some(text),
+        _ => None,
+    }
+}
+
+/// Put `true` where a secret was, and wipe the secret from memory.
+fn hide_secrets(body: &mut Value) {
+    for field in SECRETS {
+        let secret = take_text(body, field);
+        if let Some(object) = body.as_object_mut() {
+            object.remove(field);
+            if let Some(mut secret) = secret {
+                secret.zeroize();
+                object.insert(field.to_string(), Value::Bool(true));
+            }
+        }
+    }
+}
+
+/// Every live row the import uses, decrypted.
 ///
-/// The command is async only because the SQLite reader is; the LevelDB reader
+/// Async only because the SQLite reader is; the file copy, the LevelDB reader
 /// and the keychain lookup run on blocking threads so a large database does
 /// not stall Tauri's runtime.
-pub(super) async fn scan() -> Result<TermiusSnapshot, String> {
+async fn read() -> Result<TermiusSnapshot, String> {
     let stores = paths::stores()?;
     let key = tokio::task::spawn_blocking(keys::master_key)
         .await
         .map_err(|e| format!("Termius key lookup failed: {e}"))??;
 
-    let mut errors = Vec::new();
+    let mut empty = Vec::new();
     for store in stores {
-        let copy = paths::copy_to_temp(&store.dir)?;
-        let raws = match store.kind {
+        let kind = store.kind;
+        let source = store.dir.display().to_string();
+        // A store that fails ends the import. The next one may be what an
+        // upgrade left behind, and its old rows would pass for current ones.
+        let failed = |e: String| {
+            format!(
+                "Termius's data could not be read.\n{source}: {e}\n\
+                 If Termius is running, close it and try again. If it still fails, \
+                 Termius's database format may have changed."
+            )
+        };
+        let copy = tokio::task::spawn_blocking(move || paths::copy_to_temp(&store))
+            .await
+            .map_err(|e| format!("Termius database copy failed: {e}"))?
+            .map_err(failed)?;
+        let raws = match kind {
             StoreKind::Sqlite => super::sqlite::read_records(copy.path()).await,
             StoreKind::LevelDb => {
                 let path = copy.path().to_path_buf();
@@ -74,42 +183,34 @@ pub(super) async fn scan() -> Result<TermiusSnapshot, String> {
                     .await
                     .map_err(|e| format!("Termius database read failed: {e}"))?
             }
-        };
-        let records = match raws {
-            Ok(raws) => {
-                let key = Zeroizing::new(*key);
-                tokio::task::spawn_blocking(move || decode_records(raws, &key))
-                    .await
-                    .map_err(|e| format!("Termius decryption failed: {e}"))?
-            }
-            Err(e) => Err(e),
-        };
-        match records {
-            Ok(records) if !records.is_empty() => {
-                tracing::info!(
-                    "Termius import: read {} records from {}",
-                    records.len(),
-                    store.dir.display()
-                );
-                return Ok(TermiusSnapshot {
-                    version: 1,
-                    source: store.dir.display().to_string(),
-                    records,
-                });
-            }
-            Ok(_) => errors.push(format!(
-                "{}: the database was readable but held no records",
-                store.dir.display()
-            )),
-            Err(e) => errors.push(format!("{}: {e}", store.dir.display())),
         }
+        .map_err(failed)?;
+
+        let key = key.clone();
+        let (records, unreadable) = tokio::task::spawn_blocking(move || decode_records(raws, &key))
+            .await
+            .map_err(|e| format!("Termius decryption failed: {e}"))?
+            .map_err(failed)?;
+        if records.is_empty() {
+            empty.push(source);
+            continue;
+        }
+        tracing::info!(
+            "Termius import: read {} records, {unreadable} unreadable",
+            records.len()
+        );
+        return Ok(TermiusSnapshot {
+            version: 1,
+            source,
+            records,
+            unreadable,
+        });
     }
 
     Err(format!(
-        "Termius's data could not be read.\n{}\n\
-         Sign in to Termius once, then try again. If Termius is running, close it \
-         and retry. If it still fails, Termius's database format may have changed.",
-        errors.join("\n")
+        "Termius's database holds no records. Looked in:\n{}\n\
+         Sign in to Termius once, then try again.",
+        empty.join("\n")
     ))
 }
 
@@ -120,28 +221,35 @@ struct Extracted {
     foreign_keys: BTreeMap<String, i64>,
     foreign_key_arrays: BTreeMap<String, Vec<i64>>,
     body: Map<String, Value>,
+    /// Encrypted fields that opened, and that did not.
+    opened: usize,
+    unopened: usize,
 }
 
+/// The live rows, and how many rows and fields could not be read.
 fn decode_records(
     raws: Vec<IdbRecord>,
     key: &Zeroizing<[u8; 32]>,
-) -> Result<Vec<TermiusRecord>, String> {
+) -> Result<(Vec<TermiusRecord>, usize), String> {
     let cipher = XSalsa20Poly1305::new(&(**key).into());
-    let total = raws.len();
-    let mut decoded = 0usize;
     let mut records = Vec::new();
+    let (mut bad_rows, mut opened, mut unopened) = (0usize, 0usize, 0usize);
 
     for raw in raws {
-        let Some(envelope) = v8::decode_envelope(&raw.value) else {
+        if !STORES.contains(&raw.db_name.as_str()) {
+            continue;
+        }
+        let Some(record) =
+            v8::decode_envelope(&raw.value).and_then(|envelope| extract_record(envelope, &cipher))
+        else {
+            bad_rows += 1;
             continue;
         };
-        let Some(record) = extract_record(envelope, &cipher) else {
-            continue;
-        };
-        decoded += 1;
         if is_inactive(record.status.as_deref()) {
             continue;
         }
+        opened += record.opened;
+        unopened += record.unopened;
         records.push(TermiusRecord {
             db_name: raw.db_name,
             termius_id: record.termius_id,
@@ -153,16 +261,20 @@ fn decode_records(
         });
     }
 
-    if records.is_empty() {
-        return Err(format!(
-            "read {total} IndexedDB rows, decoded {decoded}, kept none. \
-             Termius's database schema may have changed."
-        ));
+    if records.is_empty() && bad_rows > 0 {
+        return Err(format!("none of its {bad_rows} rows could be decoded"));
+    }
+    // Every field failing is not damage but the wrong key, and must not read
+    // as a Termius with no hosts in it.
+    if unopened > 0 && opened == 0 {
+        return Err("the key in the OS credential store does not open it. \
+             Sign in to Termius again, then try again."
+            .to_string());
     }
     records.sort_by(|a, b| {
         (a.db_name.as_str(), a.termius_id).cmp(&(b.db_name.as_str(), b.termius_id))
     });
-    Ok(records)
+    Ok((records, bad_rows + unopened))
 }
 
 fn extract_record(envelope: Value, cipher: &XSalsa20Poly1305) -> Option<Extracted> {
@@ -180,6 +292,7 @@ fn extract_record(envelope: Value, cipher: &XSalsa20Poly1305) -> Option<Extracte
     let mut foreign_keys = BTreeMap::new();
     let mut foreign_key_arrays = BTreeMap::new();
     let mut body = Map::new();
+    let (mut opened, mut unopened) = (0usize, 0usize);
 
     for (field, value) in object {
         if matches!(field.as_str(), "id" | "local_id" | "updated_at" | "status") {
@@ -198,7 +311,12 @@ fn extract_record(envelope: Value, cipher: &XSalsa20Poly1305) -> Option<Extracte
 
         if let Some(encoded) = value.as_str() {
             if looks_encrypted(encoded) {
-                match decrypt_blob(cipher, encoded) {
+                let plain = decrypt_blob(cipher, encoded);
+                match plain.is_some() {
+                    true => opened += 1,
+                    false => unopened += 1,
+                }
+                match plain {
                     Some(plain) if field == "content" => {
                         if let Ok(Value::Object(fields)) = serde_json::from_str(&plain) {
                             for (key, value) in fields {
@@ -211,7 +329,7 @@ fn extract_record(envelope: Value, cipher: &XSalsa20Poly1305) -> Option<Extracte
                     Some(plain) => {
                         body.insert(field, Value::String(plain));
                     }
-                    // Unreadable ciphertext is noise; never pass it on.
+                    // Counted above; the ciphertext itself is of no use.
                     None => {}
                 }
                 continue;
@@ -228,6 +346,8 @@ fn extract_record(envelope: Value, cipher: &XSalsa20Poly1305) -> Option<Extracte
         foreign_keys,
         foreign_key_arrays,
         body,
+        opened,
+        unopened,
     })
 }
 
@@ -365,5 +485,73 @@ mod tests {
         let ordinary = serde_json::json!(["a", "b"]);
         assert_eq!(referenced_ids(&ordinary), None);
         assert_eq!(referenced_id(&serde_json::json!({"id": 3})), Some(3));
+    }
+
+    fn text(value: &str, out: &mut Vec<u8>) {
+        out.push(b'"');
+        let mut len = value.len();
+        while len > 0x7f {
+            out.push((len & 0x7f) as u8 | 0x80);
+            len >>= 7;
+        }
+        out.push(len as u8);
+        out.extend_from_slice(value.as_bytes());
+    }
+
+    fn row(db_name: &str, field: &str, value: &str) -> IdbRecord {
+        let mut bytes = vec![0xff, 0x15, b'o'];
+        text("id", &mut bytes);
+        bytes.extend_from_slice(&[b'I', 2]);
+        text(field, &mut bytes);
+        text(value, &mut bytes);
+        bytes.extend_from_slice(&[b'{', 2]);
+        IdbRecord {
+            db_name: db_name.to_string(),
+            value: bytes,
+        }
+    }
+
+    #[test]
+    fn stores_the_import_does_not_use_are_left_out() {
+        let blob = encrypted(&cipher(), "x");
+        let rows = vec![row("hosts", "address", &blob), row("account", "token", &blob)];
+        let (records, unreadable) = decode_records(rows, &Zeroizing::new([3; 32])).unwrap();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].db_name, "hosts");
+        assert_eq!(unreadable, 0);
+    }
+
+    #[test]
+    fn the_wrong_key_is_an_error_and_not_an_empty_termius() {
+        let rows = vec![row("hosts", "address", &encrypted(&cipher(), "x"))];
+        assert!(decode_records(rows, &Zeroizing::new([9; 32])).is_err());
+    }
+
+    #[test]
+    fn what_cannot_be_read_is_counted() {
+        let other = XSalsa20Poly1305::new(&[9u8; 32].into());
+        let rows = vec![
+            row("hosts", "address", &encrypted(&cipher(), "x")),
+            row("ssh_identities", "password", &encrypted(&other, "x")),
+            IdbRecord {
+                db_name: "host_chains".to_string(),
+                value: Vec::new(),
+            },
+        ];
+        let (records, unreadable) = decode_records(rows, &Zeroizing::new([3; 32])).unwrap();
+        assert_eq!(records.len(), 2);
+        assert_eq!(unreadable, 2);
+    }
+
+    #[test]
+    fn a_scan_says_a_secret_is_there_without_giving_it() {
+        let mut body = serde_json::json!({
+            "username": "root", "password": "hunter2", "private_key": "", "label": "x"
+        });
+        hide_secrets(&mut body);
+        assert_eq!(
+            body,
+            serde_json::json!({ "username": "root", "password": true, "label": "x" })
+        );
     }
 }
