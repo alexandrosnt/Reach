@@ -32,6 +32,9 @@ export interface Tab {
 	localCommand?: { program: string; args: string[] };
 	/** The WSL distribution name if this tab is a WSL session. */
 	wslDistro?: string;
+	/** The saved session it opened from, as saved: what restoring the tab opens.
+	 *  Not set for Quick Connect or a shell inside a container. */
+	savedSessionId?: string;
 	/** The tab group it is in, if any (see TabGroup). */
 	groupId?: string;
 	/** An SSH tab whose connection dropped, or is being made again: shown on

@@ -37,11 +37,11 @@
 	import { setActivePage } from '#lib/state/navigation.svelte.js';
 	import { slide } from 'svelte/transition';
 	import { fadeAway, motionMs, MENU_EXIT_MS } from '#lib/motion.js';
-	import { sshConnect, sshDisconnect, sshCancelConnect, sshDetectOs, type JumpHostConnectParams } from '#lib/ipc/ssh.js';
+	import { sshConnect, sshDisconnect, sshCancelConnect, sshDetectOs } from '#lib/ipc/ssh.js';
 	import { connectStep } from '#lib/state/connect-stages.svelte.js';
 	// Passwords are now stored encrypted in vault, not in memory cache
 	import { createTab, updateTabOs } from '#lib/state/tabs.svelte.js';
-	import { getSettings, sessionLogConfig } from '#lib/state/settings.svelte.js';
+	import { openRdpTab, openVncTab, openWslTab, savedInput, sessionsWithRefs, sshParams, type ConnectInput } from '#lib/sessions/open-tab.js';
 	import { addToast } from '#lib/state/toasts.svelte.js';
 	import { promptForMasterPassword } from '#lib/state/password-prompt.svelte.js';
 	import ConnectSteps from './ConnectSteps.svelte';
@@ -154,7 +154,7 @@
 				void sessionGet(r.sessionId)
 					.then((s) => {
 						setActivePage('terminal');
-						return handleConnect(r.shell ? { ...s, shell: r.shell } : s);
+						return handleConnect(r.shell ? { ...s, shell: r.shell, one_off_shell: true } : s);
 					})
 					.catch((err) => addToast(String(err), 'error'));
 			}
@@ -682,21 +682,7 @@
 	 * promise the SSH prompt makes, kept the same way.
 	 */
 	async function openRdp(session: SessionConfig, password: string, remember: boolean, passwordRef?: SecretRef | null): Promise<void> {
-		const tab = createTab('rdp', `${session.username}@${session.host}`, undefined, session.name, session.detected_os ?? 'windows');
-		tab.rdpConnectParams = {
-			id: tab.id,
-			host: session.host,
-			port: session.port,
-			username: session.username,
-			// The backend fetches the password from the manager; none goes beside it.
-			password: passwordRef ? '' : password,
-			passwordRef: passwordRef ?? null,
-			sessionId: session.id,
-			domain: session.domain ?? undefined,
-			sharePath: session.share_path ?? undefined,
-			width: 0,
-			height: 0,
-		};
+		openRdpTab(session, password, passwordRef);
 		addToast(t('session.connected_toast', { name: session.name }), 'success');
 
 		const stored = session.auth_method.type === 'Password' ? session.auth_method.password : undefined;
@@ -708,46 +694,6 @@
 				// The desktop is open either way; the prompt returns next time.
 			}
 		}
-	}
-
-	/**
-	 * Open a saved VNC session in a desktop tab. A VNC server may ask for no
-	 * password at all, so a session without one connects as it is; one that
-	 * does ask says so on the panel.
-	 */
-	function openVnc(session: SessionConfig): void {
-		const tab = createTab('vnc', session.host, undefined, session.name, session.detected_os ?? null);
-		tab.vncConnectParams = {
-			id: tab.id,
-			host: session.host,
-			port: session.port,
-			password: session.auth_method.type === 'Password' && !session.auth_method.password_ref ? (session.auth_method.password ?? '') : '',
-			passwordRef: session.auth_method.type === 'Password' ? (session.auth_method.password_ref ?? null) : null,
-			sessionId: session.id,
-			viaSessionId: session.via_session_id ?? null,
-		};
-		addToast(t('session.connected_toast', { name: session.name }), 'success');
-	}
-
-	/** Launch a local WSL session as a terminal tab */
-	function openWsl(session: SessionConfig): void {
-		const distro = session.wsl_distro?.trim();
-		const args = distro ? ['-d', distro] : [];
-		if (session.username?.trim()) {
-			args.push('-u', session.username.trim());
-		}
-		setActivePage('terminal');
-		const connectionId = `wsl-${crypto.randomUUID()}`;
-		createTab(
-			'local',
-			distro ? `${distro} · WSL` : 'WSL',
-			connectionId,
-			session.name,
-			undefined,
-			{ program: 'wsl.exe', args },
-			distro ?? ''
-		);
-		addToast(t('session.connected_toast', { name: session.name }), 'success');
 	}
 
 	// Password manager entries the user has not approved for a session (see
@@ -800,25 +746,13 @@
 		}
 	}
 
-	function hasRefs(s: SessionConfig): boolean {
-		const ref = (a: SessionConfig['auth_method']) => !!(a.type === 'Password' ? a.password_ref : a.type === 'Key' ? a.passphrase_ref : null);
-		return ref(s.auth_method) || (s.jump_chain ?? []).some((j) => ref(j.auth_method)) || !!s.proxy?.password_ref;
-	}
-
 	/**
 	 * Before connecting: the session's password manager entries, and those
 	 * of the SSH session a VNC one goes through, must be approved by this
 	 * user. Asks about any that are not; false when the user said no.
 	 */
 	async function approveRefsFirst(session: SessionConfig): Promise<boolean> {
-		const ids: string[] = [];
-		if (hasRefs(session)) ids.push(session.id);
-		const via = sessionKind(session) === 'vnc' ? session.via_session_id : null;
-		if (via) {
-			const viaSession = sessions.find((s) => s.id === via);
-			if (!viaSession || hasRefs(viaSession)) ids.push(via);
-		}
-		for (const id of ids) {
+		for (const id of sessionsWithRefs(session, sessions)) {
 			let asked: UntrustedRefs | null;
 			try {
 				asked = await sessionUntrustedSecretRefs(id);
@@ -831,15 +765,18 @@
 		return true;
 	}
 
-	async function handleConnect(session: SessionConfig): Promise<void> {
+	async function handleConnect(session: ConnectSession): Promise<void> {
 		if (!(await approveRefsFirst(session))) return;
 		noteSessionUsed(session.id);
 		if (sessionKind(session) === 'vnc') {
-			openVnc(session);
+			openVncTab(session);
+			addToast(t('session.connected_toast', { name: session.name }), 'success');
 			return;
 		}
 		if (sessionKind(session) === 'wsl') {
-			openWsl(session);
+			setActivePage('terminal');
+			openWslTab(session);
+			addToast(t('session.connected_toast', { name: session.name }), 'success');
 			return;
 		}
 		// Check if credentials are stored in the session (from vault)
@@ -852,31 +789,12 @@
 			await openRdp(session, storedPassword ?? '', false, passwordRef);
 			return;
 		}
-		const storedPassphrase = session.auth_method.type === 'Key' ? session.auth_method.passphrase : undefined;
-		const passphraseRef = session.auth_method.type === 'Key' ? (session.auth_method.passphrase_ref ?? null) : null;
 
-		// A key session has everything it needs the moment it names a key:
-		// most keys have no passphrase at all, and an imported one carries its
-		// own. Asking first made every passphrase-less key look broken — the
-		// user typed a password into a passphrase box, and the key then failed
-		// to load (issue #46). If the key really is locked, the backend says
-		// so and the prompt appears then, which is the only time it helps.
-		const keyReady =
-			session.auth_method.type === 'Key' &&
-			(!!session.auth_method.key_id || !!session.auth_method.path?.trim());
-
-		// Auto-connect if we have stored credentials OR Agent auth. It runs in
-		// the background: the prompt opens only if it fails.
-		if (storedPassword || storedPassphrase || passwordRef || passphraseRef || keyReady || session.auth_method.type === 'Agent') {
-			void startAttempt(session, {
-				// With an entry from a password manager the stored plaintext is
-				// not sent: the entry wins (an empty field means "use the entry").
-				password: session.auth_method.type === 'Password' && !passwordRef ? (storedPassword ?? '') : '',
-				passphrase: session.auth_method.type === 'Key' && !passphraseRef ? (storedPassphrase ?? '') : '',
-				fallback: false,
-				fallbackPassword: '',
-				remember: true,
-			});
+		// Auto-connect if everything needed is saved. It runs in the
+		// background: the prompt opens only if it fails.
+		const saved = savedInput(session);
+		if (saved) {
+			void startAttempt(session, saved);
 			return;
 		}
 
@@ -884,19 +802,12 @@
 		requestPrompt({ session, input: { password: '', passphrase: '', fallback: false, fallbackPassword: '', remember: false } });
 	}
 
-	/** What the prompt held when Connect was pressed. */
-	interface ConnectInput {
-		password: string;
-		passphrase: string;
-		/** The saved key or agent was refused: log in with `fallbackPassword`. */
-		fallback: boolean;
-		fallbackPassword: string;
-		remember: boolean;
-	}
+	/** `one_off_shell`: `shell` is for this connect only (a container's), not the session's own. */
+	type ConnectSession = SessionConfig & { one_off_shell?: boolean };
 
 	/** The prompt for a session: asking for a secret, or saying why it failed. */
 	interface PromptRequest {
-		session: SessionConfig;
+		session: ConnectSession;
 		input: ConnectInput;
 		error?: string;
 		/** The attempt that failed, for the step it broke at. */
@@ -981,77 +892,13 @@
 		await startAttempt(session, input);
 	}
 
-	async function startAttempt(session: SessionConfig, input: ConnectInput): Promise<void> {
+	async function startAttempt(session: ConnectSession, input: ConnectInput): Promise<void> {
 		const id = crypto.randomUUID();
 		attempts = [...attempts, { id, session }];
 
-		// If the user is in password-fallback mode, force password auth regardless of saved method.
-		const authType = input.fallback ? 'Password' : session.auth_method.type;
-
-		// Build jump chain from session config if present
-		const jumpChain: JumpHostConnectParams[] | undefined = session.jump_chain && session.jump_chain.length > 0
-			? session.jump_chain.map(j => ({
-				host: j.host,
-				port: j.port,
-				username: j.username,
-				authMethod: j.auth_method.type === 'Key' ? 'key' : j.auth_method.type.toLowerCase(),
-				// A password manager entry wins; the plaintext goes only without one.
-				password: j.auth_method.type === 'Password' && !j.auth_method.password_ref ? j.auth_method.password : undefined,
-				passwordRef: j.auth_method.type === 'Password' ? (j.auth_method.password_ref ?? undefined) : undefined,
-				keyPath: j.auth_method.type === 'Key' ? j.auth_method.path : undefined,
-				keyId: j.auth_method.type === 'Key' ? j.auth_method.key_id : undefined,
-				keyPassphrase: j.auth_method.type === 'Key' && !j.auth_method.passphrase_ref ? j.auth_method.passphrase : undefined,
-				keyPassphraseRef: j.auth_method.type === 'Key' ? (j.auth_method.passphrase_ref ?? undefined) : undefined,
-			}))
-			: undefined;
-
 		let untrusted: UntrustedRefs | null = null;
 		try {
-			const sessionKeyPath = session.auth_method.type === 'Key' ? session.auth_method.path : undefined;
-			const sessionKeyId = session.auth_method.type === 'Key' ? session.auth_method.key_id : undefined;
-			const passwordToUse = authType === 'Password'
-				? (input.fallback ? input.fallbackPassword : input.password)
-				: undefined;
-			// The session's password manager entries, unless something was typed
-			// in the prompt for this attempt: then that is what the user means.
-			const passwordRef = authType === 'Password' && !input.fallback && !passwordToUse && session.auth_method.type === 'Password'
-				? (session.auth_method.password_ref ?? undefined)
-				: undefined;
-			const keyPassphraseRef = authType === 'Key' && !input.passphrase && session.auth_method.type === 'Key'
-				? (session.auth_method.passphrase_ref ?? undefined)
-				: undefined;
-			const connectParams = {
-				id,
-				host: session.host,
-				port: session.port,
-				username: session.username,
-				authMethod: authType === 'Key' ? 'key' : authType.toLowerCase(),
-				password: passwordToUse,
-				passwordRef,
-				keyPath: authType === 'Key' && sessionKeyPath ? sessionKeyPath.trim() : undefined,
-				keyId: authType === 'Key' && sessionKeyId ? sessionKeyId : undefined,
-				keyPassphrase: authType === 'Key' && input.passphrase ? input.passphrase : undefined,
-				keyPassphraseRef,
-				cols: 80,
-				rows: 24,
-				shell: session.shell ?? undefined,
-				injectColors: getSettings().typeShellSetup,
-				sessionLog: sessionLogConfig(),
-				showLoginMessage: getSettings().showLoginMessage,
-				tryAgentKeys: authType === 'Key' && session.try_agent_keys === true,
-				sshOptions: session.ssh_options ?? null,
-				// Password manager entries are taken from the stored session.
-				sessionId: session.id,
-				jumpChain,
-				proxy: session.proxy ? {
-					proxy_type: session.proxy.proxy_type,
-					host: session.proxy.host,
-					port: session.proxy.port,
-					username: session.proxy.username ?? undefined,
-					password: session.proxy.password_ref ? undefined : (session.proxy.password ?? undefined),
-					password_ref: session.proxy.password_ref ?? undefined,
-				} : undefined,
-			};
+			const connectParams = sshParams(session, input, id);
 			await sshConnect(connectParams);
 			if (cancelledAttempts.has(id)) {
 				// Called off just as it finished: close what was made.
@@ -1061,6 +908,7 @@
 
 			const tab = createTab('ssh', `${session.username}@${session.host}`, id, session.name, session.detected_os);
 			tab.sshConnectParams = connectParams;
+			if (!session.one_off_shell) tab.savedSessionId = session.id;
 			addToast(t('session.connected_toast', { name: session.name }), 'success');
 			if (input.remember && !input.fallback) void rememberTyped(session, input);
 
