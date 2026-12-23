@@ -38,11 +38,12 @@
 		</div>
 	</div>
 
-	<div class="toggle-wrapper" role="switch" aria-checked={isEnabled} tabindex={0} onclick={handleToggle} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleToggle(e); } }}>
-		<label class="toggle" aria-label={t('plugin.toggle')}>
-			<input type="checkbox" checked={isEnabled} onchange={handleToggle} tabindex={-1} />
+	<div class="toggle-wrapper" role="switch" aria-checked={isEnabled} aria-label={t('plugin.toggle')} tabindex={0} onclick={handleToggle} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleToggle(e); } }}>
+		<!-- Not a label: its click would come back through the checkbox and toggle again. -->
+		<span class="toggle" aria-hidden="true">
+			<input type="checkbox" checked={isEnabled} tabindex={-1} />
 			<span class="toggle-track"></span>
-		</label>
+		</span>
 	</div>
 </button>
 

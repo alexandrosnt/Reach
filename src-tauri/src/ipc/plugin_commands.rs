@@ -19,26 +19,26 @@ pub async fn plugin_load_saved(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
 ) -> Result<Vec<PluginInfo>, String> {
-    let mut saved = {
-        let mut vault_mgr = state.vault_manager.lock().await;
+    let found = state.plugin_manager.lock().await.discover_plugins()?;
+    let mut configs = Vec::new();
+    {
+        let vault_mgr = state.vault_manager.lock().await;
         if vault_mgr.is_locked() {
             return Err("The vault is locked".into());
         }
-        storage::open_plugin_configs(&mut vault_mgr).await?
-    };
+        for manifest in found {
+            let saved = storage::load_plugin_config(&vault_mgr, &manifest.id).await?;
+            configs.push((manifest.id.clone(), saved.unwrap_or_else(|| PluginConfig::off(&manifest.id))));
+        }
+    }
 
     let mut manager = state.plugin_manager.lock().await;
-    for manifest in manager.discover_plugins()? {
-        if manager.get_plugin_config(&manifest.id).is_some() {
+    for (id, config) in configs {
+        if manager.get_plugin_config(&id).is_some() {
             continue;
         }
-        let config = saved
-            .iter()
-            .position(|c| c.id == manifest.id)
-            .map(|i| saved.swap_remove(i))
-            .unwrap_or_else(|| PluginConfig::off(&manifest.id));
         let loaded = manager.load_plugin(
-            &manifest.id,
+            &id,
             config,
             state.ssh_manager.clone(),
             state.tunnel_manager.clone(),
@@ -46,7 +46,7 @@ pub async fn plugin_load_saved(
             Some(app.clone()),
         );
         if let Err(e) = loaded {
-            tracing::warn!("Failed to load plugin {}: {}", manifest.id, e);
+            tracing::warn!("Failed to load plugin {}: {}", id, e);
         }
     }
     Ok(manager.list_plugins())
