@@ -2,6 +2,9 @@
 
 All notable changes to Reach are documented here.
 
+## Unreleased
+- **Plugins in Go (prototype)** — A plugin can now be a WebAssembly module, built with the ordinary Go compiler and a small package in `sdk/go`. It runs in a sandbox with no files, network or programs of its own, with capped memory and time, and can only make the calls the user granted. Desktop only; Lua plugins work as before.
+
 ## v0.9.5
 - **RDP: names of copied files are checked** — Files copied on a remote desktop are only received when every name is a plain one. On Windows a hostile server could name a file so that it was written outside the clipboard folder.
 - **Containers and Helm: no shell in between** — Compose and Helm on this computer are now started directly. On Windows they went through cmd.exe, which ignores the quotes Reach put around names, so an image with a crafted project label could run a command when its project was started or stopped. A project's Compose files must also be on the host itself, never a Git, OCI or network share address taken from a label.

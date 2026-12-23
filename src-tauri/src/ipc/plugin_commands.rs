@@ -44,7 +44,7 @@ pub async fn plugin_load_saved(
             state.tunnel_manager.clone(),
             state.vault_manager.clone(),
             Some(app.clone()),
-        );
+        ).await;
         if let Err(e) = loaded {
             tracing::warn!("Failed to load plugin {}: {}", id, e);
         }
@@ -80,6 +80,7 @@ pub async fn plugin_load(
         vault,
         Some(app),
     )
+    .await
 }
 
 /// Unload a plugin.
@@ -89,7 +90,7 @@ pub async fn plugin_unload(
     plugin_id: String,
 ) -> Result<(), String> {
     let mut manager = state.plugin_manager.lock().await;
-    manager.unload_plugin(&plugin_id)
+    manager.unload_plugin(&plugin_id).await
 }
 
 /// Reload a plugin.
@@ -119,6 +120,7 @@ pub async fn plugin_reload(
         vault,
         Some(app),
     )
+    .await
 }
 
 /// List all loaded plugins.

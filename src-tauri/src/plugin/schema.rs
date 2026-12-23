@@ -10,7 +10,10 @@ pub struct PluginManifest {
     pub description: String,
     #[serde(default)]
     pub author: String,
-    /// Entry Lua file relative to plugin directory
+    /// What runs the entry file
+    #[serde(default)]
+    pub runtime: PluginRuntime,
+    /// Entry file relative to plugin directory
     #[serde(default = "default_entry")]
     pub entry: String,
     /// Permissions the plugin requests
@@ -22,6 +25,15 @@ pub struct PluginManifest {
     /// Optional per-hook execution timeout in milliseconds (capped at HOOK_TIMEOUT_HARD_CAP_MS)
     #[serde(default)]
     pub hook_timeout_ms: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PluginRuntime {
+    #[default]
+    Lua,
+    /// WebAssembly, from Go or another language that compiles to it
+    Wasm,
 }
 
 /// Default per-hook timeout if the manifest doesn't specify one.

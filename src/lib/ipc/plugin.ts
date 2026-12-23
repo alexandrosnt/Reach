@@ -8,6 +8,7 @@ export interface PluginManifest {
 	version: string;
 	description: string;
 	author: string;
+	runtime: 'lua' | 'wasm';
 	entry: string;
 	permissions: PluginPermission[];
 	hooks: string[];
