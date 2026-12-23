@@ -6508,7 +6508,7 @@ dependencies = [
 
 [[package]]
 name = "reach"
-version = "0.9.5"
+version = "0.9.6"
 dependencies = [
  "anyhow",
  "apple-native-keyring-store",

@@ -1,6 +1,6 @@
 {
   "name": "reach",
-  "version": "0.9.5",
+  "version": "0.9.6",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -35,6 +35,7 @@
     "drag:test": "node --import ./scripts/resolve-lib.mjs scripts/drag-out-test.mjs",
     "tofu:test": "node scripts/tofu-json-test.mjs",
     "ansible:test": "node scripts/ansible-recap-test.mjs && node scripts/ansible-sessions-test.mjs",
+    "saved-tabs:test": "node scripts/saved-tabs-test.mjs",
     "session-folders:test": "node --import ./scripts/resolve-lib.mjs scripts/session-folders-test.mjs",
     "webgl-atlas:test": "node scripts/webgl-atlas-test.mjs"
   },

@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { getTabs, getActiveTab, updateTabTitle, updateTabConnection, createTab, activateTab, getSplit, setSplitRatio, getDraggedTab, setDraggedTab, splitWith, unsplit } from '#lib/state/tabs.svelte.js';
+	import { getTabs, getActiveTab, updateTabTitle, updateTabConnection, createTab, activateTab, getSplit, setSplitRatio, getDraggedTab, setDraggedTab, splitWith, unsplit, closeTab, type Tab } from '#lib/state/tabs.svelte.js';
+	import { requestSessionAction } from '#lib/state/palette.svelte.js';
 	import { paneOf, paneStyle, dividerStyle, dropZone, neighbour, type Direction } from '#lib/terminal/split.js';
 	import { getActivePage } from '#lib/state/navigation.svelte.js';
 	import { isDevopsEnabled } from '#lib/state/devops.svelte.js';
@@ -52,6 +53,14 @@
 		if (newTitle !== tab.title) {
 			updateTabTitle(tabId, newTitle);
 		}
+	}
+
+	/** The session list has the passphrase prompt, so it makes this connect instead. */
+	function askPassphrase(tab: Tab): void {
+		const sessionId = tab.savedSessionId;
+		if (!sessionId) return;
+		closeTab(tab.id);
+		requestSessionAction({ kind: 'connect', sessionId });
 	}
 
 	let tabs = $derived(getTabs());
@@ -347,7 +356,8 @@
 									onTitleChange={(title) => handleTerminalTitleChange(tab.id, title)}
 									sshConnectParams={tab.sshConnectParams}
 									onReconnected={(newId) => updateTabConnection(tab.id, newId)}
-									onReady={() => handleTerminalReady(tab)}/>
+									onReady={() => handleTerminalReady(tab)}
+									onNeedsPassphrase={() => askPassphrase(tab)}/>
 							{/if}
 						</div>
 					{/each}

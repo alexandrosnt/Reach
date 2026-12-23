@@ -20,12 +20,13 @@
 	import { changeLocale, t } from '#lib/state/i18n.svelte.js';
 	import { loadSnippets } from '#lib/state/snippets.svelte.js';
 	import { vaultState } from '#lib/state/vault.svelte.js';
+	import { restoreTabs, saveOpenTabs } from '#lib/state/restore-tabs.svelte.js';
 	import * as mcp from '#lib/state/mcp.svelte.js';
 	import * as share from '#lib/state/share.svelte.js';
 	import { loadSavedPlugins } from '#lib/state/plugin.svelte.js';
 	import { installSelectMenus } from '#lib/utils/selectMenu.js';
 	import { initScreenEdges } from '#lib/edges.js';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 
 	let { children }: { children: Snippet } = $props();
 
@@ -111,6 +112,15 @@
 			// And which plugins may run, with what permissions.
 			loadSavedPlugins();
 		}
+	});
+
+	// The last run's tabs, once the vault their logins are in is open. An
+	// editor window shares this storage but has no tabs of its own.
+	$effect(() => {
+		if (!isEditorWindow && !vaultState.locked && !vaultState.held) untrack(() => void restoreTabs());
+	});
+	$effect(() => {
+		if (!isEditorWindow) saveOpenTabs();
 	});
 
 	$effect(() => {
