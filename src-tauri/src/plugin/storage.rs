@@ -1,115 +1,88 @@
+//! Which plugins are on and what each may use.
+//!
+//! Kept in the settings vault, which is opened with every unlock. That vault
+//! syncs to the account's other devices, and a plugin turned on here must not
+//! start on another computer, so each device has entries of its own.
+
+use std::path::Path;
+
+use crate::ipc::settings_commands::{read_setting_by_key, write_setting_by_key};
 use crate::plugin::schema::PluginConfig;
-use crate::vault::types::SecretCategory;
-use secrecy::SecretBox;
+use crate::vault::VaultManager;
 
-pub const PLUGIN_VAULT_NAME: &str = "__plugins__";
-
-/// Ensure the plugin vault exists, creating it if needed.
-pub async fn ensure_plugin_vault(
-    manager: &mut crate::vault::VaultManager,
-) -> Result<String, String> {
-    if let Some(vault_id) = manager.get_vault_id_by_name(PLUGIN_VAULT_NAME) {
-        let _ = manager.open_vault(&vault_id, None, None).await;
-        manager
-            .unlock_vault(&vault_id)
-            .await
-            .map_err(|e| e.to_string())?;
-        Ok(vault_id)
-    } else {
-        let vault = manager
-            .create_vault(
-                PLUGIN_VAULT_NAME,
-                crate::vault::types::VaultType::Private,
-                None,
-                None,
-            )
-            .await
-            .map_err(|e| e.to_string())?;
-        Ok(vault.id)
-    }
+/// Save a plugin's settings. The vault must be unlocked.
+pub async fn save_plugin_config(manager: &mut VaultManager, config: &PluginConfig) -> Result<(), String> {
+    save_for(&device_id(&crate::app_data_dir())?, manager, config).await
 }
 
-/// Get the plugin vault ID if it exists.
-pub fn get_plugin_vault_id_if_exists(
-    manager: &crate::vault::VaultManager,
-) -> Option<String> {
-    manager.get_vault_id_by_name(PLUGIN_VAULT_NAME)
+/// A plugin's settings; `None` when it has none on this device.
+pub async fn load_plugin_config(manager: &VaultManager, plugin_id: &str) -> Result<Option<PluginConfig>, String> {
+    Ok(load_for(&device_id(&crate::app_data_dir())?, manager, plugin_id).await)
 }
 
-/// Save a plugin config to the vault.
-pub async fn save_plugin_config(
-    manager: &mut crate::vault::VaultManager,
-    config: &PluginConfig,
-) -> Result<(), String> {
-    let vault_id = ensure_plugin_vault(manager).await?;
-
+async fn save_for(device: &str, manager: &mut VaultManager, config: &PluginConfig) -> Result<(), String> {
     let json = serde_json::to_string(config).map_err(|e| e.to_string())?;
-    let plaintext = SecretBox::new(Box::new(json.into_bytes()));
-
-    // Check if config already exists
-    let secrets = manager
-        .list_secrets(&vault_id)
-        .await
-        .map_err(|e| e.to_string())?;
-
-    let existing = secrets.iter().find(|s| s.name == config.id);
-
-    if let Some(secret) = existing {
-        manager
-            .update_secret(&vault_id, &secret.id, plaintext)
-            .await
-            .map_err(|e| e.to_string())?;
-    } else {
-        let secret_id = uuid::Uuid::new_v4().to_string();
-        manager
-            .create_secret_with_id(
-                &vault_id,
-                &secret_id,
-                &config.id,
-                SecretCategory::Custom("plugin_config".to_string()),
-                plaintext,
-            )
-            .await
-            .map_err(|e| e.to_string())?;
-    }
-
-    Ok(())
+    write_setting_by_key(manager, &key(device, &config.id), &json).await
 }
 
-/// Load all plugin configs from the vault.
-pub async fn load_plugin_configs(
-    manager: &crate::vault::VaultManager,
-) -> Result<Vec<PluginConfig>, String> {
-    let vault_id = match get_plugin_vault_id_if_exists(manager) {
-        Some(id) => id,
-        None => return Ok(Vec::new()),
-    };
+async fn load_for(device: &str, manager: &VaultManager, plugin_id: &str) -> Option<PluginConfig> {
+    let json = read_setting_by_key(manager, &key(device, plugin_id)).await?;
+    serde_json::from_str(&json).ok()
+}
 
-    let secrets = manager
-        .list_secrets(&vault_id)
-        .await
-        .map_err(|e| e.to_string())?;
+fn key(device: &str, plugin_id: &str) -> String {
+    format!("plugin.{device}.{plugin_id}")
+}
 
-    let mut configs = Vec::new();
-    for secret in secrets {
-        if let Ok(plaintext) = manager.read_secret(&vault_id, &secret.id).await {
-            use secrecy::ExposeSecret;
-            if let Ok(json) = String::from_utf8(plaintext.expose_secret().clone()) {
-                if let Ok(cfg) = serde_json::from_str::<PluginConfig>(&json) {
-                    configs.push(cfg);
-                }
-            }
+/// This device's random name, made the first time it is asked for. It is in a
+/// plain file, not the vault, so that it does not sync.
+fn device_id(dir: &Path) -> Result<String, String> {
+    let path = dir.join("plugin-device-id");
+    if let Ok(text) = std::fs::read_to_string(&path) {
+        if let Ok(id) = uuid::Uuid::parse_str(text.trim()) {
+            return Ok(id.to_string());
         }
     }
-
-    Ok(configs)
+    let id = uuid::Uuid::new_v4().to_string();
+    std::fs::write(&path, &id).map_err(|e| format!("Cannot write {}: {e}", path.display()))?;
+    Ok(id)
 }
 
-/// Load a single plugin config from the vault.
-pub async fn load_plugin_config(
-    manager: &crate::vault::VaultManager,
-    plugin_id: &str,
-) -> Result<Option<PluginConfig>, String> {
-    let configs = load_plugin_configs(manager).await?;
-    Ok(configs.into_iter().find(|c| c.id == plugin_id))
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::plugin::schema::PluginPermission;
+
+    /// What was turned on is still on after Reach is closed and opened again,
+    /// and only on the device where that was done.
+    #[tokio::test]
+    async fn settings_outlive_a_restart() {
+        let dir = std::env::temp_dir().join(format!("reach-plugin-settings-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let here = device_id(&dir).unwrap();
+        let password = uuid::Uuid::new_v4().to_string();
+        assert_eq!(device_id(&dir).unwrap(), here);
+
+        let mut config = PluginConfig::off("p");
+        config.enabled = true;
+        config.granted_permissions = vec![PluginPermission::Notify];
+        {
+            let mut manager = VaultManager::new(dir.clone());
+            manager.init_identity(&password).await.unwrap();
+            save_for(&here, &mut manager, &config).await.unwrap();
+        }
+
+        let mut manager = VaultManager::new(dir.clone());
+        assert!(load_for(&here, &manager, "p").await.is_none(), "readable while locked");
+        manager.unlock(&password).await.unwrap();
+        let found = load_for(&here, &manager, "p").await.expect("the settings are gone");
+        assert!(found.enabled);
+        assert_eq!(found.granted_permissions, [PluginPermission::Notify]);
+        assert!(load_for("another-device", &manager, "p").await.is_none());
+
+        save_for(&here, &mut manager, &PluginConfig::off("p")).await.unwrap();
+        assert!(!load_for(&here, &manager, "p").await.unwrap().enabled);
+        drop(manager);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

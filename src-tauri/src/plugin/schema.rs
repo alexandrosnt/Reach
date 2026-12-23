@@ -106,6 +106,18 @@ pub struct PluginConfig {
     pub version_at_grant: Option<String>,
 }
 
+impl PluginConfig {
+    /// A plugin nobody has turned on yet: it does not run and may do nothing.
+    pub fn off(id: &str) -> Self {
+        Self {
+            id: id.to_string(),
+            enabled: false,
+            granted_permissions: Vec::new(),
+            version_at_grant: None,
+        }
+    }
+}
+
 /// A single UI element that plugins can render
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]

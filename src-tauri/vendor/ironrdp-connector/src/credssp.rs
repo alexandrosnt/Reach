@@ -4,7 +4,7 @@ use picky::key::PrivateKey;
 use picky_asn1_x509::{Certificate, ExtensionView, GeneralName, oids};
 use sspi::credssp::{self, ClientState, CredSspClient};
 use sspi::generator::{Generator, NetworkRequest};
-use sspi::{Secret, Username};
+use sspi::Username;
 use tracing::debug;
 
 use crate::{
@@ -32,10 +32,7 @@ impl KerberosConfig {
 
 impl From<KerberosConfig> for sspi::KerberosConfig {
     fn from(val: KerberosConfig) -> Self {
-        sspi::KerberosConfig {
-            kdc_url: val.kdc_proxy_url,
-            client_computer_name: val.hostname,
-        }
+        sspi::KerberosConfig::new(sspi::KdcResolution::KdcUrl(val.kdc_proxy_url), val.hostname)
     }
 }
 
@@ -120,6 +117,7 @@ impl CredsspSequence {
                             .or_else(|| extract_user_name(&cert))
                             .unwrap_or_default(),
                         certificate: cert,
+                        ca_cert: None,
                         reader_name: config.reader_name.clone(),
                         card_name: None,
                         container_name: Some(config.container_name.clone()),
@@ -127,7 +125,7 @@ impl CredsspSequence {
                         pin: pin.as_bytes().to_vec().into(),
                         private_key: Some(key.into()),
                         scard_type: sspi::SmartCardType::Emulated {
-                            scard_pin: Secret::new(pin.as_bytes().to_vec()),
+                            scard_pin: pin.as_bytes().to_vec().into(),
                         },
                     };
                     sspi::Credentials::SmartCard(Box::new(identity))
@@ -146,11 +144,7 @@ impl CredsspSequence {
             Some(ref krb_config) => {
                 let credssp_config = Box::new(Into::<sspi::KerberosConfig>::into(krb_config.clone()));
                 debug!(?credssp_config);
-                credssp::ClientMode::Negotiate(sspi::NegotiateConfig {
-                    protocol_config: credssp_config,
-                    package_list: None,
-                    client_computer_name: server_name,
-                })
+                credssp::ClientMode::Negotiate(sspi::NegotiateConfig::new(credssp_config, None, server_name))
             }
             None => credssp::ClientMode::Ntlm(sspi::ntlm::NtlmConfig::default()),
         };

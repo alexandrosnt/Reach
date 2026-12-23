@@ -1,4 +1,13 @@
-import type { PluginInfo, PluginManifest, PluginUiState } from '#lib/ipc/plugin.js';
+import {
+	pluginList,
+	pluginLoad,
+	pluginLoadSaved,
+	pluginSetConfig,
+	pluginUnload,
+	type PluginInfo,
+	type PluginManifest,
+	type PluginUiState
+} from '#lib/ipc/plugin.js';
 
 let plugins = $state<PluginInfo[]>([]);
 let discoveredManifests = $state<PluginManifest[]>([]);
@@ -12,6 +21,31 @@ export function getPlugins(): PluginInfo[] {
 }
 export function setPlugins(list: PluginInfo[]): void {
 	plugins = list;
+}
+
+/** Start the plugins the user turned on. Call once the vault is unlocked. */
+export async function loadSavedPlugins(): Promise<void> {
+	try {
+		plugins = await pluginLoadSaved();
+	} catch (err) {
+		console.error('Failed to load plugins:', err);
+	}
+}
+
+/**
+ * Turn a plugin on, granting what its manifest asks for, or off. The setting
+ * is saved first, since loading reads it; a plugin that is off stays listed.
+ */
+export async function setPluginEnabled(plugin: PluginInfo, enabled: boolean): Promise<void> {
+	const id = plugin.manifest.id;
+	await pluginSetConfig({
+		id,
+		enabled,
+		grantedPermissions: enabled ? plugin.manifest.permissions : []
+	});
+	await pluginUnload(id);
+	await pluginLoad(id);
+	plugins = await pluginList();
 }
 
 export function getDiscoveredManifests(): PluginManifest[] {

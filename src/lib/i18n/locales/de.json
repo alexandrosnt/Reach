@@ -1045,6 +1045,7 @@
   "plugin.discovering": "Erkennung...",
   "plugin.reload": "Neu laden",
   "plugin.reloading": "Wird neu geladen...",
+  "plugin.permissions_asked": "Darf eingeschaltet nutzen: {{list}}",
   "plugin.reload_all": "Alle neu laden",
   "plugin.loading": "Plugins werden geladen...",
   "plugin.enable": "Aktivieren",

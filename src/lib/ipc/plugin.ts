@@ -75,6 +75,11 @@ export async function pluginDiscover(): Promise<PluginManifest[]> {
 	return invoke<PluginManifest[]>('plugin_discover');
 }
 
+/** Load every plugin as its saved settings say. The vault must be open. */
+export async function pluginLoadSaved(): Promise<PluginInfo[]> {
+	return invoke<PluginInfo[]>('plugin_load_saved');
+}
+
 export async function pluginLoad(pluginId: string): Promise<PluginInfo> {
 	return invoke<PluginInfo>('plugin_load', { pluginId });
 }

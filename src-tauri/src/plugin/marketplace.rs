@@ -29,6 +29,10 @@ fn download_client() -> &'static reqwest::Client {
 /// anything larger is almost certainly a misconfigured registry entry.
 const MAX_DOWNLOAD_BYTES: usize = 16 * 1024 * 1024;
 
+/// Hard cap on what an archive may unpack to, all files together. A few KB of
+/// zip can hold gigabytes.
+const MAX_UNPACKED_BYTES: u64 = 128 * 1024 * 1024;
+
 /// One entry in the marketplace registry JSON file.
 ///
 /// Authors submit a PR to the registry repo adding their entry; the registry
@@ -191,6 +195,7 @@ fn extract_zip_safely(bytes: &[u8], dest: &Path) -> Result<(), String> {
     let reader = Cursor::new(bytes);
     let mut archive =
         zip::ZipArchive::new(reader).map_err(|e| format!("Bad zip: {}", e))?;
+    let mut left = MAX_UNPACKED_BYTES;
 
     for i in 0..archive.len() {
         let mut file = archive
@@ -246,11 +251,12 @@ fn extract_zip_safely(bytes: &[u8], dest: &Path) -> Result<(), String> {
 
         let mut out = std::fs::File::create(&target)
             .map_err(|e| format!("Cannot create file {:?}: {}", target, e))?;
-        let mut buf = Vec::with_capacity(file.size() as usize);
-        file.read_to_end(&mut buf)
-            .map_err(|e| format!("Cannot read entry: {}", e))?;
-        std::io::Write::write_all(&mut out, &buf)
-            .map_err(|e| format!("Cannot write file: {}", e))?;
+        // The size an entry claims is not trusted; what comes out is counted.
+        let written = std::io::copy(&mut file.by_ref().take(left + 1), &mut out)
+            .map_err(|e| format!("Cannot unpack {:?}: {}", target, e))?;
+        left = left
+            .checked_sub(written)
+            .ok_or("Plugin archive unpacks to too much data")?;
     }
 
     Ok(())
@@ -270,5 +276,36 @@ fn char_for_nibble(n: u8) -> char {
         0..=9 => (b'0' + n) as char,
         10..=15 => (b'a' + n - 10) as char,
         _ => unreachable!(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    fn zip_of(files: &[(&str, usize)]) -> Vec<u8> {
+        let mut z = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, len) in files {
+            z.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+            z.write_all(&vec![0u8; *len]).unwrap();
+        }
+        z.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn an_archive_that_unpacks_to_too_much_is_refused() {
+        let dir = std::env::temp_dir().join(format!("reach-plugin-zip-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let half = MAX_UNPACKED_BYTES as usize / 2;
+        let bomb = zip_of(&[("a", half), ("b", half), ("c", 1)]);
+        assert!(bomb.len() < 1024 * 1024, "small to download");
+        let refused = extract_zip_safely(&bomb, &dir);
+        let fine = extract_zip_safely(&zip_of(&[("plugin.toml", 10), ("src/main.lua", 20)]), &dir);
+        let len = std::fs::metadata(dir.join("src/main.lua")).map(|m| m.len());
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(refused.unwrap_err().contains("too much"));
+        fine.unwrap();
+        assert_eq!(len.unwrap(), 20);
     }
 }

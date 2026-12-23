@@ -1045,6 +1045,7 @@
   "plugin.discovering": "Découverte...",
   "plugin.reload": "Recharger",
   "plugin.reloading": "Rechargement...",
+  "plugin.permissions_asked": "Une fois activé, peut utiliser : {{list}}",
   "plugin.reload_all": "Tout recharger",
   "plugin.loading": "Chargement des plugins...",
   "plugin.enable": "Activer",

@@ -7,6 +7,7 @@
 import {
 	isDraggable,
 	cacheKey,
+	dropName,
 	safeLocalName,
 	dragAction,
 	showsProgress,
@@ -74,6 +75,8 @@ check('spaces and unicode survive', safeLocalName('my réport (1).pdf') === 'my 
 check('a windows-illegal character is replaced', safeLocalName('a:b*c?.txt') === 'a_b_c_.txt');
 check('a leading dot cannot make it hidden', safeLocalName('.bashrc').startsWith('_'));
 check('an empty name still yields something', safeLocalName('') === 'file');
+check('a dropped name cannot be a Windows path', dropName('..\\..\\C:x.bat') === '.._.._C_x.bat');
+check('a dropped dotfile keeps its name', dropName('.bashrc') === '.bashrc');
 check('a very long name is trimmed', safeLocalName('x'.repeat(500)).length <= 200);
 
 section('what a drag attempt should do');

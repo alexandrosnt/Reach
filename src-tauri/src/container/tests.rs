@@ -71,26 +71,71 @@ fn compose_command_names_the_project_its_dir_and_files() {
         total: 0,
     };
     assert_eq!(
-        command("docker", &p, ComposeAction::Up),
+        sh_join(&command("docker", &p, ComposeAction::Up).unwrap()),
         "docker compose --project-name 'my app' --project-directory '/srv/my app' -f '/srv/my app/compose.yml' up -d"
     );
     // down never removes volumes: that deletes data.
-    let down = command("podman", &p, ComposeAction::Down);
-    assert!(down.ends_with(" down") && !down.contains("-v"), "{down}");
+    let down = command("podman", &p, ComposeAction::Down).unwrap();
+    assert_eq!(down.last().unwrap(), "down");
+    assert!(!down.iter().any(|a| a == "-v"), "{down:?}");
 }
 
 #[test]
 fn a_hostile_label_stays_one_argument() {
     let p = Project {
         name: "x; rm -rf ~".into(),
-        working_dir: Some("$(reboot)".into()),
-        config_files: vec!["`id`".into()],
+        working_dir: Some("/$(reboot)".into()),
+        config_files: vec!["/`id`".into()],
         services: vec![],
         running: 0,
         total: 0,
     };
-    let cmd = command("docker", &p, ComposeAction::Restart);
-    assert!(cmd.contains("'x; rm -rf ~'") && cmd.contains("'$(reboot)'") && cmd.contains("'`id`'"), "{cmd}");
+    let cmd = sh_join(&command("docker", &p, ComposeAction::Restart).unwrap());
+    assert!(cmd.contains("'x; rm -rf ~'") && cmd.contains("'/$(reboot)'") && cmd.contains("'/`id`'"), "{cmd}");
+}
+
+/// cmd.exe ignores POSIX quotes, so a local command must not go through it:
+/// the program gets the text as it is and nothing in it runs.
+#[cfg(windows)]
+#[tokio::test]
+async fn a_hostile_name_runs_nothing_on_this_computer() {
+    let name = "shop&echo INJECTED&rem ";
+    let o = Shell::Local.run(&words(&["where.exe", name]), 30).await.unwrap();
+    assert!(!o.ok());
+    assert!(!o.stdout.contains("INJECTED"), "{}", o.stdout);
+}
+
+#[test]
+fn compose_files_must_be_on_the_host() {
+    let project = |dir: Option<&str>, file: &str| Project {
+        name: "shop".into(),
+        working_dir: dir.map(String::from),
+        config_files: vec![file.into()],
+        services: vec![],
+        running: 0,
+        total: 0,
+    };
+    let file_of = |p: &Project| command("docker", p, ComposeAction::Up).map(|c| c[c.iter().position(|a| a == "-f").unwrap() + 1].clone());
+
+    for ok in ["/srv/shop/compose.yml", r"C:\shop\compose.yml", "C:/shop/compose.yml", r"\\wsl$\Ubuntu\srv\compose.yml"] {
+        assert_eq!(file_of(&project(None, ok)).as_deref(), Ok(ok));
+    }
+    // A relative label is inside the project's directory.
+    assert_eq!(file_of(&project(Some("/srv/shop/"), "compose.yml")).as_deref(), Ok("/srv/shop/compose.yml"));
+    assert_eq!(file_of(&project(Some("/srv/shop"), "github.com/x/y.git")).as_deref(), Ok("/srv/shop/github.com/x/y.git"));
+
+    for bad in [
+        "oci://evil.example/app",
+        "https://evil.example/x.git",
+        "git@evil.example:x/y.git",
+        r"\\evil.example\share\compose.yml",
+        "//evil.example/share/compose.yml",
+    ] {
+        assert!(file_of(&project(None, bad)).is_err(), "{bad}");
+        assert!(file_of(&project(Some("/srv/shop"), bad)).is_err(), "{bad}");
+    }
+    assert!(file_of(&project(None, "github.com/x/y.git")).is_err());
+    assert!(file_of(&project(Some("https://evil.example/x.git"), "/srv/compose.yml")).is_err());
 }
 
 #[test]

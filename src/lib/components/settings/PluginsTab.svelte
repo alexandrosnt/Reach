@@ -6,11 +6,9 @@
 		pluginList,
 		pluginLoad,
 		pluginUnload,
-		pluginSetConfig,
-		type PluginInfo,
-		type PluginConfig
+		type PluginInfo
 	} from '#lib/ipc/plugin.js';
-	import { getPlugins, setPlugins } from '#lib/state/plugin.svelte.js';
+	import { getPlugins, setPluginEnabled, setPlugins } from '#lib/state/plugin.svelte.js';
 	import { addToast } from '#lib/state/toasts.svelte.js';
 	import { t } from '#lib/state/i18n.svelte.js';
 	import { open } from '@tauri-apps/plugin-dialog';
@@ -66,13 +64,6 @@
 					(p) => p.manifest.id === manifest.id
 				);
 				if (!alreadyLoaded) {
-					// Grant manifest permissions before loading so APIs are injected
-					const config: PluginConfig = {
-						id: manifest.id,
-						enabled: true,
-						grantedPermissions: manifest.permissions ?? []
-					};
-					await pluginSetConfig(config);
 					await pluginLoad(manifest.id);
 				}
 			}
@@ -115,25 +106,7 @@
 
 	async function handleToggle(plugin: PluginInfo, enabled: boolean) {
 		try {
-			if (enabled) {
-				await pluginLoad(plugin.manifest.id);
-				const config: PluginConfig = {
-					id: plugin.manifest.id,
-					enabled: true,
-					grantedPermissions: plugin.manifest.permissions
-				};
-				await pluginSetConfig(config);
-			} else {
-				await pluginUnload(plugin.manifest.id);
-				const config: PluginConfig = {
-					id: plugin.manifest.id,
-					enabled: false,
-					grantedPermissions: []
-				};
-				await pluginSetConfig(config);
-			}
-			const list = await pluginList();
-			setPlugins(list);
+			await setPluginEnabled(plugin, enabled);
 		} catch (e) {
 			addToast(
 				e instanceof Error ? e.message : String(e) || 'Failed to toggle plugin',
@@ -235,6 +208,11 @@
 								<span class="plugin-desc">{plugin.manifest.description}</span>
 							{/if}
 							<span class="plugin-author">{plugin.manifest.author}</span>
+							{#if plugin.manifest.permissions.length > 0}
+								<span class="plugin-desc">
+									{t('plugin.permissions_asked', { list: plugin.manifest.permissions.join(', ') })}
+								</span>
+							{/if}
 						</div>
 						<div class="plugin-control">
 							<Toggle

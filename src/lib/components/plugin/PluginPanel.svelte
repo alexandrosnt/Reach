@@ -5,15 +5,13 @@
 	import {
 		pluginDiscover,
 		pluginLoad,
-		pluginUnload,
 		pluginList,
-		pluginSetConfig,
-		type PluginInfo,
-		type PluginConfig
+		type PluginInfo
 	} from '#lib/ipc/plugin.js';
 	import {
 		getPlugins,
 		setPlugins,
+		setPluginEnabled,
 		getDiscoveredManifests,
 		setDiscoveredManifests,
 		getActivePluginId,
@@ -86,22 +84,8 @@
 		const plugin = plugins.find((p) => p.manifest.id === pluginId);
 		if (!plugin) return;
 
-		const config: PluginConfig = {
-			id: pluginId,
-			enabled,
-			grantedPermissions: plugin.manifest.permissions
-		};
-
 		try {
-			await pluginSetConfig(config);
-
-			if (enabled) {
-				await pluginLoad(pluginId);
-			} else {
-				await pluginUnload(pluginId);
-			}
-
-			await refreshPlugins();
+			await setPluginEnabled(plugin, enabled);
 		} catch (err) {
 			addToast(String(err), 'error');
 		}

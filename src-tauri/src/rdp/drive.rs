@@ -28,6 +28,9 @@ use ironrdp_rdpdr::pdu::RdpdrPdu;
 use ironrdp_rdpdr::RdpdrBackend;
 use ironrdp_svc::SvcMessage;
 
+/// The most one request may read. Servers ask for far less at a time.
+const MAX_READ: u64 = 16 * 1024 * 1024;
+
 /// Builds a [`FolderDrive`] for each connection, all serving the same folder.
 pub struct FolderDriveFactory {
     root: PathBuf,
@@ -367,23 +370,13 @@ impl FolderDrive {
         let Some(file) = self.open.get_mut(&req.device_io_request.file_id).and_then(|o| o.file.as_mut()) else {
             return reply(req.device_io_request, NtStatus::NO_SUCH_FILE, Vec::new());
         };
-        let mut buf = vec![0u8; req.length as usize];
-        let result = file.seek(SeekFrom::Start(req.offset)).and_then(|_| {
-            let mut filled = 0;
-            while filled < buf.len() {
-                let n = file.read(&mut buf[filled..])?;
-                if n == 0 {
-                    break;
-                }
-                filled += n;
-            }
-            Ok(filled)
-        });
+        // The length is the server's: read what is there, never reserve it.
+        let mut buf = Vec::new();
+        let result = file
+            .seek(SeekFrom::Start(req.offset))
+            .and_then(|_| Read::take(&mut *file, u64::from(req.length).min(MAX_READ)).read_to_end(&mut buf));
         match result {
-            Ok(n) => {
-                buf.truncate(n);
-                reply(req.device_io_request, NtStatus::SUCCESS, buf)
-            }
+            Ok(_) => reply(req.device_io_request, NtStatus::SUCCESS, buf),
             Err(e) => {
                 tracing::debug!("RDP drive: read failed: {e}");
                 reply(req.device_io_request, NtStatus::UNSUCCESSFUL, Vec::new())

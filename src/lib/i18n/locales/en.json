@@ -1045,6 +1045,7 @@
   "plugin.discovering": "Discovering...",
   "plugin.reload": "Reload",
   "plugin.reloading": "Reloading...",
+  "plugin.permissions_asked": "Can use when on: {{list}}",
   "plugin.reload_all": "Reload all",
   "plugin.loading": "Loading plugins...",
   "plugin.enable": "Enable",

@@ -1045,6 +1045,7 @@
   "plugin.discovering": "Ανακάλυψη...",
   "plugin.reload": "Επαναφόρτωση",
   "plugin.reloading": "Επαναφόρτωση...",
+  "plugin.permissions_asked": "Όταν είναι ενεργό μπορεί να χρησιμοποιεί: {{list}}",
   "plugin.reload_all": "Επαναφόρτωση όλων",
   "plugin.loading": "Φόρτωση πρόσθετων...",
   "plugin.enable": "Ενεργοποίηση",
