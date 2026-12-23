@@ -60,6 +60,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("reach-plugin-settings-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let here = device_id(&dir).unwrap();
+        let password = uuid::Uuid::new_v4().to_string();
         assert_eq!(device_id(&dir).unwrap(), here);
 
         let mut config = PluginConfig::off("p");
@@ -67,13 +68,13 @@ mod tests {
         config.granted_permissions = vec![PluginPermission::Notify];
         {
             let mut manager = VaultManager::new(dir.clone());
-            manager.init_identity("plugin-settings-pass").await.unwrap();
+            manager.init_identity(&password).await.unwrap();
             save_for(&here, &mut manager, &config).await.unwrap();
         }
 
         let mut manager = VaultManager::new(dir.clone());
         assert!(load_for(&here, &manager, "p").await.is_none(), "readable while locked");
-        manager.unlock("plugin-settings-pass").await.unwrap();
+        manager.unlock(&password).await.unwrap();
         let found = load_for(&here, &manager, "p").await.expect("the settings are gone");
         assert!(found.enabled);
         assert_eq!(found.granted_permissions, [PluginPermission::Notify]);
