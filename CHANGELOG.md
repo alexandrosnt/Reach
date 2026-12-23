@@ -2,7 +2,7 @@
 
 All notable changes to Reach are documented here.
 
-## Unreleased
+## v0.9.5
 - **RDP: names of copied files are checked** — Files copied on a remote desktop are only received when every name is a plain one. On Windows a hostile server could name a file so that it was written outside the clipboard folder.
 - **Containers and Helm: no shell in between** — Compose and Helm on this computer are now started directly. On Windows they went through cmd.exe, which ignores the quotes Reach put around names, so an image with a crafted project label could run a command when its project was started or stopped. A project's Compose files must also be on the host itself, never a Git, OCI or network share address taken from a label.
 - **Plugins stay off until you turn them on** — A plugin with no saved settings was started at launch with every permission it asked for, a newly installed one included, and Discover did the same. Plugins now start only once the vault that holds their settings is open, and only the ones you turned on, on the computer where you did; that choice is now kept, where it used to be lost at every restart. Settings lists what each may use. Installing, updating or uninstalling a plugin takes back what it was granted. A plugin that ran without ever being turned on has to be turned on once.
