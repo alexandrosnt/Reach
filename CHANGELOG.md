@@ -2,6 +2,10 @@
 
 All notable changes to Reach are documented here.
 
+## Unreleased
+- **Import from Termius** — Sessions › Import now reads Termius's database on this computer, since Termius has no export of its own. Hosts, groups, jump hosts, tags, snippets, passwords and private keys come across; anything already saved is not imported twice. The dialog first gets the list without any secret in it, and passwords and keys are read only for the hosts picked, straight into the vault. What can't be imported faithfully is shown instead of guessed: a host whose jump host is missing can't be picked, since it would connect another way and offer its password there, and entries that can't be decrypted are counted. An imported ProxyCommand or agent forwarding waits for approval, as any other. Desktop only. Contributed by @rilcydev (#193).
+- 23 new i18n keys added across all 10 locales. 2642 keys per locale.
+
 ## v0.9.6
 - **Reach opens the tabs you had last time** — "Restore tabs on startup" in Settings > General was saved but nothing ever read it, so Reach always started empty. With it on, the tabs from the last run open again in the same order as soon as the vault is unlocked, and each session logs in by itself with its saved password, key or agent. SSH, RDP, VNC, WSL and local tabs are restored; a session that needs something typed asks for it, and a server that can't be reached keeps its tab, with a Reconnect button. The list is saved as tabs open and close, so it survives a crash, and holds session ids only: logins stay in the vault. Quick Connect logins are not restored, as their password is never kept. Off by default.
 - **The restore switch stays where you put it** — Exporting a backup left a copy of the setting in the vault, which was read back over the real one at every unlock. Changing the switch now updates that copy too.
