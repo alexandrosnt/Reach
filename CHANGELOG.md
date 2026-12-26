@@ -2,8 +2,9 @@
 
 All notable changes to Reach are documented here.
 
-## Unreleased
-- **File explorer: a click no longer downloads the file (macOS and Linux)** - Right-clicking a file, to delete it for example, started downloading it, because any mouse press on a row fetched the file in case it was about to be dragged out. Opening the menu now fetches nothing, and a file over 4 MB is only fetched once it is really dragged. Reported by @sdzywei (#214).
+## v0.9.7
+- **File explorer: a click no longer downloads the file (macOS and Linux)** — Right-clicking a file, to delete it for example, started downloading it, because any mouse press on a row fetched the file in case it was about to be dragged out. Opening the menu now fetches nothing, and a file over 4 MB is only fetched once it is really dragged. Reported by @sdzywei (#214).
+- No i18n keys added or removed. 2619 keys per locale.
 
 ## v0.9.6
 - **Reach opens the tabs you had last time** — "Restore tabs on startup" in Settings > General was saved but nothing ever read it, so Reach always started empty. With it on, the tabs from the last run open again in the same order as soon as the vault is unlocked, and each session logs in by itself with its saved password, key or agent. SSH, RDP, VNC, WSL and local tabs are restored; a session that needs something typed asks for it, and a server that can't be reached keeps its tab, with a Reconnect button. The list is saved as tabs open and close, so it survives a crash, and holds session ids only: logins stay in the vault. Quick Connect logins are not restored, as their password is never kept. Off by default.
