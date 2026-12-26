@@ -177,11 +177,18 @@
 	//
 	// The operating system never says where a drag was dropped, so the file
 	// has to exist locally before the gesture begins and the OS copies it from
-	// there. Pressing a row starts that download; by the time the pointer has
-	// moved far enough to be a drag, a small file is usually ready. See
+	// there. Pressing a row starts that download for a small file, which is
+	// usually ready by the time the pointer has moved far enough to be a drag.
+	// A large one waits for the drag itself. See
 	// #lib/explorer/drag-out for why it cannot work any other way.
 	type DragEntry = { state: 'fetching' | 'ready' | 'failed'; localPath?: string };
 	const dragCache = new Map<string, DragEntry>();
+
+	function handlePressStart(entry: FileEntry): void {
+		// A press may be no more than a click, so it never starts a download
+		// big enough to show up in the transfer panel.
+		if (!showsProgress(entry.size)) void prepareForDrag(entry);
+	}
 
 	async function prepareForDrag(entry: FileEntry): Promise<void> {
 		// On Windows nothing is fetched to drag: the drop target pulls the
@@ -262,8 +269,9 @@
 		}
 		if (action === 'not-a-file') return false;
 		if (action !== 'start' || !cached?.localPath) {
-			// Still arriving. Saying so beats a gesture that silently does
+			// Not here yet. Saying so beats a gesture that silently does
 			// nothing, and the next attempt will work.
+			void prepareForDrag(entry);
 			addToast(t('explorer.drag_preparing', { name: entry.name }), 'info');
 			return true;
 		}
@@ -1164,7 +1172,7 @@
 							/>
 						</div>
 					{:else}
-						<FileNode {entry} {columns} active={contextMenu?.entry?.path === entry.path} onpressstart={() => void prepareForDrag(entry)} ondragout={() => beginDragOut(entry)} onclick={() => handleNodeClick(entry)} oncontextmenu={(e) => openContextMenu(e, entry)} ondownload={!entry.isDirectory ? () => handleQuickDownload(entry) : undefined} />
+						<FileNode {entry} {columns} active={contextMenu?.entry?.path === entry.path} onpressstart={() => handlePressStart(entry)} ondragout={() => beginDragOut(entry)} onclick={() => handleNodeClick(entry)} oncontextmenu={(e) => openContextMenu(e, entry)} ondownload={!entry.isDirectory ? () => handleQuickDownload(entry) : undefined} />
 					{/if}
 				{/each}
 			{/if}
