@@ -3,8 +3,9 @@
 All notable changes to Reach are documented here.
 
 ## Unreleased
+- **Import from Termius** — Sessions › Import now reads Termius's database on this computer, since Termius has no export of its own. Hosts, groups, jump hosts, tags, snippets, passwords and private keys come across; anything already saved is not imported twice. The dialog first gets the list without any secret in it, and passwords and keys are read only for the hosts picked, straight into the vault. What can't be imported faithfully is shown instead of guessed: a host whose jump host is missing can't be picked, since it would connect another way and offer its password there, and entries that can't be decrypted are counted. An imported ProxyCommand or agent forwarding waits for approval, as any other. Desktop only. Contributed by @rilcydev (#193).
 - **Import from MobaXterm** — Sessions › Import now reads a MobaXterm session export (`.mxtsessions`), picked or pasted. SSH, RDP, VNC and WSL sessions come across in their folders, with usernames, Windows domains, key paths and SSH gateways; anything already saved is not imported twice. What can't be imported is listed with the reason: other session types, and RDP or VNC sessions behind an SSH gateway. Passwords are never read. Contributed by @unwarkz (#213).
-- 6 new i18n keys added across all 10 locales. 2625 keys per locale.
+- 29 new i18n keys added across all 10 locales. 2648 keys per locale.
 
 ## v0.9.7
 - **File explorer: a click no longer downloads the file (macOS and Linux)** — Right-clicking a file, to delete it for example, started downloading it, because any mouse press on a row fetched the file in case it was about to be dragged out. Opening the menu now fetches nothing, and a file over 4 MB is only fetched once it is really dragged. Reported by @sdzywei (#214).
