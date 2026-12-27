@@ -2,6 +2,10 @@
 
 All notable changes to Reach are documented here.
 
+## Unreleased
+- **Import from MobaXterm** — Sessions › Import now reads a MobaXterm session export (`.mxtsessions`), picked or pasted. SSH, RDP, VNC and WSL sessions come across in their folders, with usernames, Windows domains, key paths and SSH gateways; anything already saved is not imported twice. What can't be imported is listed with the reason: other session types, and RDP or VNC sessions behind an SSH gateway. Passwords are never read. Contributed by @unwarkz (#213).
+- 6 new i18n keys added across all 10 locales. 2625 keys per locale.
+
 ## v0.9.7
 - **File explorer: a click no longer downloads the file (macOS and Linux)** — Right-clicking a file, to delete it for example, started downloading it, because any mouse press on a row fetched the file in case it was about to be dragged out. Opening the menu now fetches nothing, and a file over 4 MB is only fetched once it is really dragged. Reported by @sdzywei (#214).
 - No i18n keys added or removed. 2619 keys per locale.

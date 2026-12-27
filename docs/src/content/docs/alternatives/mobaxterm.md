@@ -59,11 +59,10 @@ Everything below is in the free app. Most of it works on Android too; where it d
 
 Reach imports:
 
+- **MobaXterm sessions** (`.mxtsessions`): in MobaXterm, right-click **User sessions** and export them all to a file, then in Reach choose **+** → **Import from MobaXterm**. SSH, RDP, VNC and WSL sessions come across with their folders, usernames, key paths and SSH gateways. Passwords are asked for on connect, PuTTY `.ppk` keys have to be converted to OpenSSH format first, and RDP or VNC sessions behind an SSH gateway have to be added by hand;
 - **`~/.ssh/config`**, with jump-host chains (**+** → **Import SSH config**);
 - **Remote Desktop Manager exports** (`.rdm` or `.json`): SSH (PuTTY entries included), RDP and VNC entries, gateways, and the usernames of linked credentials (passwords are asked for on connect);
 - **RDP host lists**: a Termix export or a JSON list of hosts;
 - **private keys** (OpenSSH or PEM), pasted or from a file.
-
-There is no MobaXterm session importer yet.
 
 [Download Reach](/download/) — free for Windows, macOS, Linux and Android.
