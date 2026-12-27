@@ -4,7 +4,12 @@ All notable changes to Reach are documented here.
 
 ## Unreleased
 - **Import from Termius** — Sessions › Import now reads Termius's database on this computer, since Termius has no export of its own. Hosts, groups, jump hosts, tags, snippets, passwords and private keys come across; anything already saved is not imported twice. The dialog first gets the list without any secret in it, and passwords and keys are read only for the hosts picked, straight into the vault. What can't be imported faithfully is shown instead of guessed: a host whose jump host is missing can't be picked, since it would connect another way and offer its password there, and entries that can't be decrypted are counted. An imported ProxyCommand or agent forwarding waits for approval, as any other. Desktop only. Contributed by @rilcydev (#193).
-- 23 new i18n keys added across all 10 locales. 2642 keys per locale.
+- **Import from MobaXterm** — Sessions › Import now reads a MobaXterm session export (`.mxtsessions`), picked or pasted. SSH, RDP, VNC and WSL sessions come across in their folders, with usernames, Windows domains, key paths and SSH gateways; anything already saved is not imported twice. What can't be imported is listed with the reason: other session types, and RDP or VNC sessions behind an SSH gateway. Passwords are never read. Contributed by @unwarkz (#213).
+- 29 new i18n keys added across all 10 locales. 2648 keys per locale.
+
+## v0.9.7
+- **File explorer: a click no longer downloads the file (macOS and Linux)** — Right-clicking a file, to delete it for example, started downloading it, because any mouse press on a row fetched the file in case it was about to be dragged out. Opening the menu now fetches nothing, and a file over 4 MB is only fetched once it is really dragged. Reported by @sdzywei (#214).
+- No i18n keys added or removed. 2619 keys per locale.
 
 ## v0.9.6
 - **Reach opens the tabs you had last time** — "Restore tabs on startup" in Settings > General was saved but nothing ever read it, so Reach always started empty. With it on, the tabs from the last run open again in the same order as soon as the vault is unlocked, and each session logs in by itself with its saved password, key or agent. SSH, RDP, VNC, WSL and local tabs are restored; a session that needs something typed asks for it, and a server that can't be reached keeps its tab, with a Reconnect button. The list is saved as tabs open and close, so it survives a crash, and holds session ids only: logins stay in the vault. Quick Connect logins are not restored, as their password is never kept. Off by default.

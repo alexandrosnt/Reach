@@ -27,6 +27,7 @@
 	import TermiusImport from './TermiusImport.svelte';
 	import RdpImport from './RdpImport.svelte';
 	import RdmImport from './RdmImport.svelte';
+	import MxtImport from './MxtImport.svelte';
 	import SessionCard from './SessionCard.svelte';
 	import VaultSelector from '#lib/components/vault/VaultSelector.svelte';
 	import ContextMenuBackdrop from '#lib/components/shared/ContextMenuBackdrop.svelte';
@@ -63,6 +64,7 @@
 	let showTermiusImport = $state(false);
 	let showRdpImport = $state(false);
 	let showRdmImport = $state(false);
+	let showMxtImport = $state(false);
 	let editingSession = $state<SessionConfig | undefined>();
 	let sessions = $state<SessionConfig[]>([]);
 	let loading = $state(true);
@@ -1305,6 +1307,10 @@
 							<FaIcon icon={faFileImport} size={12} />
 							<span>{t('session.import_rdm')}</span>
 						</button>
+						<button class="menu-item" role="menuitem" onclick={() => fromMenu(() => (showMxtImport = true))}>
+							<FaIcon icon={faFileImport} size={12} />
+							<span>{t('session.import_mxt')}</span>
+						</button>
 					</div>
 				{/if}
 			</div>
@@ -1526,6 +1532,7 @@
 <TermiusImport bind:open={showTermiusImport} vaultId={targetVaultId} onsave={handleEditorSave} />
 <RdpImport bind:open={showRdpImport} vaultId={targetVaultId} onsave={handleEditorSave} />
 <RdmImport bind:open={showRdmImport} vaultId={targetVaultId} onsave={handleEditorSave} />
+<MxtImport bind:open={showMxtImport} vaultId={targetVaultId} onsave={handleEditorSave} />
 <UntrustedRefsDialog
 	asked={askedRefs}
 	busy={approvingRefs}
