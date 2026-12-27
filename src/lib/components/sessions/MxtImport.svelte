@@ -22,13 +22,14 @@
 		decodeMxtBytes,
 		findChildFolder,
 		findExisting,
+		isPpk,
 		parseMxtExport,
 		sessionUser,
 		type MxtImportHost,
 		type MxtSkipped
 	} from '#lib/sessions/mxt-import.js';
 	import { addToast } from '#lib/state/toasts.svelte.js';
-	import { t } from '#lib/state/i18n.svelte.js';
+	import { getLocale, t } from '#lib/state/i18n.svelte.js';
 
 	interface Props {
 		open: boolean;
@@ -87,6 +88,7 @@
 		if (s.reason === 'bad_port') return t('session.rdp_import_bad_port');
 		if (s.reason === 'duplicate') return t('session.rdm_import_duplicate');
 		if (s.reason === 'unsupported') return t('session.rdm_import_unsupported', { type: s.type ?? '?' });
+		if (s.reason === 'gateway') return t('session.mxt_import_gateway');
 		return t('session.rdp_import_no_host');
 	}
 
@@ -106,7 +108,7 @@
 		}
 		try {
 			const buf = new Uint8Array(await file.arrayBuffer());
-			raw = decodeMxtBytes(buf).text;
+			raw = decodeMxtBytes(buf, [getLocale(), ...navigator.languages]).text;
 			fileName = file.name;
 		} catch (err) {
 			error = String(err);
@@ -159,8 +161,8 @@
 		return parent;
 	}
 
-	function authFor(h: MxtImportHost): AuthMethod {
-		return h.keyPath && !h.isPpkKey ? { type: 'Key', path: h.keyPath } : { type: 'Password' };
+	function authFor(keyPath: string | null): AuthMethod {
+		return keyPath && !isPpk(keyPath) ? { type: 'Key', path: keyPath } : { type: 'Password' };
 	}
 
 	function userFor(h: MxtImportHost): string {
@@ -173,7 +175,7 @@
 			host: g.host,
 			port: g.port,
 			username: g.username || userFor(h),
-			auth_method: { type: 'Password' }
+			auth_method: authFor(g.keyPath)
 		}));
 	}
 
@@ -194,11 +196,11 @@
 					host: h.host,
 					port: h.port,
 					username: userFor(h),
-					authMethod: authFor(h),
+					authMethod: authFor(h.keyPath),
 					jumpChain: jumpFor(h),
 					folderId: await folderFor(h.folder, created),
 					vaultId: target,
-					tags: ['mobaxterm'],
+					tags: ['mobaxterm-import'],
 					kind: h.kind,
 					domain: h.kind === 'rdp' ? h.domain : null,
 					detectedOs: h.kind === 'rdp' ? 'windows' : null,

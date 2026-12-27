@@ -20,9 +20,9 @@ function placeholders(value) {
 	return [...value.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]).sort().join(',');
 }
 
-/** `{name}` with single braces: never filled in, shown as written. */
-function singleBraces(value) {
-	return [...value.matchAll(/(?<!\{)\{(\w+)\}(?!\})/g)].map((m) => m[0]);
+/** `{name}` or `{{{name}}}`: the extra or missing braces are shown to the user. */
+function wrongBraces(value) {
+	return [...value.matchAll(/\{+\w+\}+/g)].map((m) => m[0]).filter((m) => !/^\{\{\w+\}\}$/.test(m));
 }
 
 /** Problems with the placeholders of one locale against English. */
@@ -30,8 +30,8 @@ function placeholderProblems(content, base) {
 	const problems = [];
 	for (const [key, value] of Object.entries(content)) {
 		if (typeof value !== 'string') continue;
-		const single = singleBraces(value);
-		if (single.length > 0) problems.push(`${key}: ${single.join(' ')} should be {{...}}`);
+		const wrong = wrongBraces(value);
+		if (wrong.length > 0) problems.push(`${key}: ${wrong.join(' ')} should be {{...}}`);
 		if (key in base && placeholders(value) !== placeholders(base[key])) {
 			problems.push(`${key}: placeholders {{${placeholders(value)}}} differ from English {{${placeholders(base[key])}}}`);
 		}

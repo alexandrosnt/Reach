@@ -2,6 +2,10 @@
 
 All notable changes to Reach are documented here.
 
+## Unreleased
+- **Import from MobaXterm** — Sessions › Import now reads a MobaXterm session export (`.mxtsessions`), picked or pasted. SSH, RDP, VNC and WSL sessions come across in their folders, with usernames, Windows domains, key paths and SSH gateways; anything already saved is not imported twice. What can't be imported is listed with the reason: other session types, and RDP or VNC sessions behind an SSH gateway. Passwords are never read. Contributed by @unwarkz (#213).
+- 6 new i18n keys added across all 10 locales. 2625 keys per locale.
+
 ## v0.9.6
 - **Reach opens the tabs you had last time** — "Restore tabs on startup" in Settings > General was saved but nothing ever read it, so Reach always started empty. With it on, the tabs from the last run open again in the same order as soon as the vault is unlocked, and each session logs in by itself with its saved password, key or agent. SSH, RDP, VNC, WSL and local tabs are restored; a session that needs something typed asks for it, and a server that can't be reached keeps its tab, with a Reconnect button. The list is saved as tabs open and close, so it survives a crash, and holds session ids only: logins stay in the vault. Quick Connect logins are not restored, as their password is never kept. Off by default.
 - **The restore switch stays where you put it** — Exporting a backup left a copy of the setting in the vault, which was read back over the real one at every unlock. Changing the switch now updates that copy too.

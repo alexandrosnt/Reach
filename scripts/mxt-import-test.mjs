@@ -78,13 +78,40 @@ if (res.ok) {
 
 section('decodeMxtBytes (UTF-8 vs Windows-1251)');
 const utf8Bytes = new TextEncoder().encode('Сервер=#91#4%10.0.0.1%3389%Администратор%0%#MobaFont');
-const decUtf8 = decodeMxtBytes(utf8Bytes);
+const decUtf8 = decodeMxtBytes(utf8Bytes, ['ru']);
 check('detects UTF-8', decUtf8.encoding === 'utf-8' && decUtf8.text.includes('Администратор'));
 
 // "Администратор" in Windows-1251
 const cp1251Bytes = new Uint8Array([0xc0, 0xe4, 0xec, 0xe8, 0xed, 0xe8, 0xf1, 0xf2, 0xf0, 0xe0, 0xf2, 0xee, 0xf0]);
-const decCp1251 = decodeMxtBytes(cp1251Bytes);
-check('falls back to windows-1251 for Cyrillic bytes', decCp1251.encoding === 'windows-1251' && decCp1251.text === 'Администратор');
+const decCp1251 = decodeMxtBytes(cp1251Bytes, ['en', 'ru-RU']);
+check('reads windows-1251 when one of the languages is Russian', decCp1251.encoding === 'windows-1251' && decCp1251.text === 'Администратор');
+
+const cafe = new Uint8Array([0x63, 0x61, 0x66, 0xe9]);
+check('a Western export is not read as Cyrillic', decodeMxtBytes(cafe, ['en', 'fr-FR']).text === 'caf\u00e9');
+check('a Chinese export is read as GBK', decodeMxtBytes(new Uint8Array([0xd6, 0xd0]), ['zh']).text === '\u4e2d');
+
+section('gateways, default users and key paths');
+{
+	const r = parseMxtExport(`[Bookmarks]
+SubRep=
+two hops=#109#0%10.0.0.1%22%<default>%%-1%-1%%gw1__PIPE__gw2%22__PIPE__2222%ann__PIPE__<default>%0%0%0%_CurrentDrive_:\\k\\id%_ProfileDir_\\.ssh\\gw__PIPE__%-1#MobaFont#0# #-1
+other site=#109#0%10.0.0.1%22%<default>%%-1%-1%%gw3%22%ann%0%0%0%%%-1#MobaFont#0# #-1
+env=prod=#109#0%10.0.0.2%22%root%%-1%-1%%%%%0%0%0%_ProfileDir_\\.ssh\\id#MobaFont#0# #-1
+bad gateway=#109#0%10.0.0.3%22%root%%-1%-1%%gw%99999%ann#MobaFont#0# #-1
+rdp via=#91#4%10.0.0.4%3389%admin%0%0%0%0%-1%0%0%-1%%gw%22%ann%0#MobaFont#0# #-1
+vnc via=#128#5%10.0.0.5%5900%-1%0%gw%22%ann%%-1#MobaFont#0# #-1
+`);
+	const by = (name) => r.hosts.find((h) => h.name === name);
+	const why = (name) => r.skipped.find((s) => s.label === name)?.reason;
+	const two = by('two hops');
+	check('<default> is not a username', two?.username === '' && two.jump[1].username === '');
+	check('several gateways stay in order', two?.jump.map((j) => `${j.host}:${j.port}`).join() === 'gw1:22,gw2:2222');
+	check('placeholders in key paths are written out', two?.keyPath === 'C:\\k\\id' && two.jump[0].keyPath === '~\\.ssh\\gw' && two.jump[1].keyPath === null);
+	check('one address behind two gateways is two hosts', by('other site') !== undefined);
+	check('a name may contain "="', by('env=prod')?.host === '10.0.0.2');
+	check('a bad gateway port skips the host', why('bad gateway') === 'bad_port');
+	check('RDP and VNC behind a gateway are skipped', why('rdp via') === 'gateway' && why('vnc via') === 'gateway');
+}
 
 section('helpers');
 check('splitSubRep handles backslashes and slashes', JSON.stringify(splitSubRep('work\\PS/vlan118')) === JSON.stringify(['work', 'PS', 'vlan118']));

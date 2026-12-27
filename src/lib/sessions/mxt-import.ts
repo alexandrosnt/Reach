@@ -7,12 +7,15 @@
  *
  * SSH (0), RDP (4), VNC (5) and WSL (14) entries become hosts. RDP usernames
  * containing `DOMAIN\user` are split into `domain` and `username`. SSH jump
- * hosts (gateway fields 7..9) become `jump_chain`. Everything else (Telnet,
- * FTP, SFTP, Serial, hostless templates) is listed as skipped with the reason.
+ * hosts (gateway fields 7..9 and 14) become `jump_chain`. Everything else
+ * (Telnet, FTP, SFTP, Serial, hostless templates) is listed as skipped with
+ * the reason. So is an RDP or VNC entry behind an SSH gateway: saved without
+ * it, the session would go straight to whatever has that address here.
  *
- * MobaXterm often saves `.mxtsessions` in the local Windows code page (e.g.
- * Windows-1251 on Cyrillic systems) rather than UTF-8, so `decodeMxtBytes`
- * validates strict UTF-8 first and falls back to `windows-1251`.
+ * MobaXterm saves `.mxtsessions` in the Windows code page of the computer, not
+ * in UTF-8, and does not say which one. The format has no public description
+ * by its maker; the field order is the one worked out in
+ * https://gist.github.com/Ruzgfpegk/ab597838e4abbe8de30d7224afd062ea
  *
  * Passwords are never stored in `.mxtsessions` exports and are never read.
  * Kept apart from the dialog so it can be tested directly in Node.
@@ -26,6 +29,7 @@ export interface MxtJumpHost {
 	host: string;
 	port: number;
 	username: string;
+	keyPath: string | null;
 }
 
 export interface MxtImportHost {
@@ -38,9 +42,9 @@ export interface MxtImportHost {
 	username: string;
 	/** Windows logon domain, RDP only. */
 	domain: string | null;
-	/** SSH only: private key file path as stored by MobaXterm. */
+	/** SSH only: private key file path. */
 	keyPath: string | null;
-	/** True when `keyPath` ends with `.ppk` (PuTTY format, needs OpenSSH conversion for Reach). */
+	/** Whether the host or one of its gateways uses a PuTTY key (.ppk), which has to be converted first. */
 	isPpkKey: boolean;
 	/** WSL only: distribution name (e.g. "Ubuntu"). */
 	wslDistro: string | null;
@@ -50,7 +54,7 @@ export interface MxtImportHost {
 	jump: MxtJumpHost[];
 }
 
-export type MxtSkipReason = 'no_host' | 'bad_port' | 'unsupported' | 'duplicate';
+export type MxtSkipReason = 'no_host' | 'bad_port' | 'unsupported' | 'duplicate' | 'gateway';
 
 export interface MxtSkipped {
 	label: string;
@@ -75,19 +79,40 @@ const UNSUPPORTED_TYPE_NAMES: Record<string, string> = {
 	'10': 'Shell',
 	'11': 'Browser',
 	'12': 'Mosh',
-	'13': 'AWS S3',
-	'15': 'WSL'
+	'13': 'AWS S3'
+};
+
+/** The Windows code page of each language that does not use the Western one. */
+const CODE_PAGES: Record<string, string> = {
+	be: 'windows-1251',
+	bg: 'windows-1251',
+	cs: 'windows-1250',
+	el: 'windows-1253',
+	he: 'windows-1255',
+	hu: 'windows-1250',
+	ja: 'shift_jis',
+	ko: 'euc-kr',
+	pl: 'windows-1250',
+	ru: 'windows-1251',
+	sk: 'windows-1250',
+	tr: 'windows-1254',
+	uk: 'windows-1251',
+	zh: 'gbk'
 };
 
 /**
- * Decode raw `.mxtsessions` bytes: strict UTF-8 first, falling back to
- * `windows-1251` for non-UTF-8 Cyrillic exports produced on Windows.
+ * Decode raw `.mxtsessions` bytes: strict UTF-8 first, else the code page of
+ * the first of the user's languages that has one of its own. A language with
+ * the Western code page does not settle it, since English is often set on a
+ * computer that uses another.
  */
-export function decodeMxtBytes(bytes: Uint8Array): { text: string; encoding: 'utf-8' | 'windows-1251' } {
+export function decodeMxtBytes(bytes: Uint8Array, languages: readonly string[]): { text: string; encoding: string } {
 	try {
 		return { text: new TextDecoder('utf-8', { fatal: true }).decode(bytes), encoding: 'utf-8' };
 	} catch {
-		return { text: new TextDecoder('windows-1251').decode(bytes), encoding: 'windows-1251' };
+		const pages = languages.map((l) => CODE_PAGES[l.toLowerCase().split('-')[0]]);
+		const encoding = pages.find(Boolean) ?? 'windows-1252';
+		return { text: new TextDecoder(encoding).decode(bytes), encoding };
 	}
 }
 
@@ -105,6 +130,47 @@ function parsePort(raw: string, fallback: number): number | null {
 	if (!/^\d+$/.test(s)) return null;
 	const n = Number(s);
 	return n >= 1 && n <= 65535 ? n : null;
+}
+
+/** A username field; `<default>` is MobaXterm's own setting, not a name. */
+function userField(raw: string | undefined): string {
+	const user = (raw ?? '').trim();
+	return user === '<default>' ? '' : user;
+}
+
+/** A key path with the placeholders MobaXterm puts in it written out. */
+function keyField(raw: string | undefined): string | null {
+	const path = (raw ?? '').trim().replace(/^_ProfileDir_/, '~').replace(/^_CurrentDrive_(?=:)/, 'C');
+	return path || null;
+}
+
+export function isPpk(path: string | null): boolean {
+	return path !== null && /\.ppk$/i.test(path);
+}
+
+/** The gateways of an SSH entry, outermost first; null when a port is not one. */
+function parseJumps(hosts = '', ports = '', users = '', keys = ''): MxtJumpHost[] | null {
+	const [portList, userList, keyList] = [ports, users, keys].map((list) => list.split('__PIPE__'));
+	const jumps: MxtJumpHost[] = [];
+	for (const [i, raw] of hosts.split('__PIPE__').entries()) {
+		const host = raw.trim();
+		if (!host) continue;
+		const port = parsePort(portList[i] ?? '', DEFAULT_PORT.ssh);
+		if (port === null) return null;
+		jumps.push({ host, port, username: userField(userList[i]), keyPath: keyField(keyList[i]) });
+	}
+	return jumps;
+}
+
+/** Older versions wrote a plain number, an on/off setting, in the same place. */
+function hasGateway(raw = ''): boolean {
+	return !/^-?\d*$/.test(raw.trim());
+}
+
+/** The same private address behind two gateways is two machines. */
+function sameJumps(a: MxtJumpHost[], b: MxtJumpHost[]): boolean {
+	const route = (jumps: MxtJumpHost[]) => jumps.map((j) => `${j.host.toLowerCase()}:${j.port}`).join(' ');
+	return route(a) === route(b);
 }
 
 /**
@@ -128,23 +194,21 @@ export function parseMxtExport(raw: string): MxtParseResult {
 		}
 		if (section.toLowerCase() === 'sharedsettings') continue;
 
+		// A session's name may hold a "=" itself, so its value is looked for first.
+		const entry = line.match(/^(.*?)=[^=#]*#(\d+)#(\d+)%(.*)$/);
 		const eq = line.indexOf('=');
 		if (eq === -1) continue;
-		const key = line.slice(0, eq).trim();
-		const val = line.slice(eq + 1).trimStart();
+		const key = (entry ? entry[1] : line.slice(0, eq)).trim();
 
 		if (key === 'SubRep') {
-			folder = splitSubRep(val);
+			folder = splitSubRep(line.slice(eq + 1));
 			continue;
 		}
-		if (key === 'ImgNum') continue;
-
-		const match = val.match(/^#(\d+)#(\d+)%(.*)$/);
-		if (!match) continue;
+		if (!entry) continue;
 
 		const idx = seq++;
-		const typeCode = match[2];
-		const mainPart = match[3].split('#')[0];
+		const typeCode = entry[3];
+		const mainPart = entry[4].split('#')[0];
 		const f = mainPart.split('%');
 		const label = key || `#${idx + 1}`;
 
@@ -160,23 +224,27 @@ export function parseMxtExport(raw: string): MxtParseResult {
 				skipped.push({ label, reason: 'bad_port' });
 				continue;
 			}
-			const username = (f[2] ?? '').trim();
-			const jumpHost = (f[7] ?? '').trim();
-			const jumpPort = parsePort(f[8] ?? '', 22) ?? 22;
-			const jumpUser = (f[9] ?? '').trim();
-			const keyRaw = (f[13] ?? '').trim();
-			const keyPath = keyRaw || null;
-			const isPpkKey = keyPath !== null && /\.ppk$/i.test(keyPath);
+			const username = userField(f[2]);
+			const jump = parseJumps(f[7], f[8], f[9], f[14]);
+			if (jump === null) {
+				skipped.push({ label, reason: 'bad_port' });
+				continue;
+			}
+			const keyPath = keyField(f[13]);
+			const isPpkKey = isPpk(keyPath) || jump.some((j) => isPpk(j.keyPath));
 
 			const twice = hosts.some(
-				(h) => h.kind === 'ssh' && h.host.toLowerCase() === host.toLowerCase() && h.port === port && h.username === username
+				(h) =>
+					h.kind === 'ssh' &&
+					h.host.toLowerCase() === host.toLowerCase() &&
+					h.port === port &&
+					h.username === username &&
+					sameJumps(h.jump, jump)
 			);
 			if (twice) {
 				skipped.push({ label, reason: 'duplicate' });
 				continue;
 			}
-
-			const jump: MxtJumpHost[] = jumpHost ? [{ host: jumpHost, port: jumpPort, username: jumpUser }] : [];
 
 			hosts.push({
 				id: String(idx),
@@ -204,7 +272,11 @@ export function parseMxtExport(raw: string): MxtParseResult {
 				skipped.push({ label, reason: 'bad_port' });
 				continue;
 			}
-			const rawUser = (f[2] ?? '').trim();
+			if (hasGateway(f[12])) {
+				skipped.push({ label, reason: 'gateway' });
+				continue;
+			}
+			const rawUser = userField(f[2]);
 			let domain: string | null = null;
 			let username = rawUser;
 			if (rawUser.includes('\\')) {
@@ -245,6 +317,10 @@ export function parseMxtExport(raw: string): MxtParseResult {
 			const port = parsePort(f[1] ?? '', DEFAULT_PORT.vnc);
 			if (port === null) {
 				skipped.push({ label, reason: 'bad_port' });
+				continue;
+			}
+			if (hasGateway(f[4])) {
+				skipped.push({ label, reason: 'gateway' });
 				continue;
 			}
 			const twice = hosts.some((h) => h.kind === 'vnc' && h.host.toLowerCase() === host.toLowerCase() && h.port === port);
