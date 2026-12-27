@@ -6,6 +6,7 @@
 
 import {
 	isDraggable,
+	isDragPress,
 	cacheKey,
 	dropName,
 	safeLocalName,
@@ -36,6 +37,13 @@ check('a file past the limit cannot', isDraggable(file({ size: MAX_DRAG_BYTES + 
 // mouse gesture is not something to do quietly.
 check('a directory cannot', isDraggable(file({ isDirectory: true })) === false);
 check('a nonsense size cannot', isDraggable(file({ size: -1 })) === false);
+
+section('only a press that can become a drag fetches the file');
+check('the primary button does', isDragPress({ button: 0, ctrlKey: false }, true) === true);
+check('the right button does not', isDragPress({ button: 2, ctrlKey: false }, false) === false);
+check('the middle button does not', isDragPress({ button: 1, ctrlKey: false }, false) === false);
+check('Ctrl+click on a Mac opens the menu, so it does not', isDragPress({ button: 0, ctrlKey: true }, true) === false);
+check('Ctrl+drag elsewhere still does', isDragPress({ button: 0, ctrlKey: true }, false) === true);
 
 section('the limit only exists to stop a stray press filling the disk');
 check('it is large enough for real files', MAX_DRAG_BYTES >= 1024 * 1024 * 1024);

@@ -34,6 +34,7 @@ export async function duplicateTab(id: string): Promise<void> {
 			from.localCommand ? { program: from.localCommand.program, args: [...from.localCommand.args] } : undefined,
 			from.wslDistro
 		);
+		tab.savedSessionId = from.savedSessionId;
 		placeAfter(tab.id, from.id);
 		return;
 	}
@@ -42,5 +43,6 @@ export async function duplicateTab(id: string): Promise<void> {
 	await sshConnect(params);
 	const tab = createTab('ssh', from.title, params.id, from.sessionName, from.detectedOs);
 	tab.sshConnectParams = params;
+	tab.savedSessionId = from.savedSessionId;
 	placeAfter(tab.id, from.id);
 }

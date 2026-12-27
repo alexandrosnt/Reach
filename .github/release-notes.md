@@ -1,14 +1,13 @@
-Security fixes. Please update.
+Right-clicking a file no longer downloads it.
 
-- Plugins: a plugin runs only after you turn it on, and Settings shows what
-  it may use. If one you use is off after this update, turn it on once.
-- Remote desktop: file names copied from a server are checked, and a server
-  can't make Reach reserve large amounts of memory.
-- Containers and Helm: commands on this computer start directly, without a
-  shell in between.
-- The app window runs only Reach's own scripts.
-- Backups and plugin archives are checked more strictly.
-- Updated Tauri, the RSA library and other dependencies with known
-  vulnerabilities.
+- File explorer on macOS and Linux: right-clicking a file, to delete it for
+  example, started a download. Now it only opens the menu. A file over 4 MB
+  is only fetched once you drag it out of the window.
+
+New in 0.9.6: Settings > General > Restore tabs on startup opens your last
+tabs again. Off by default.
+
+0.9.5 has security fixes: if you come from an older version, plugins you use
+have to be turned on once.
 
 Full details: https://github.com/alexandrosnt/Reach/blob/main/CHANGELOG.md

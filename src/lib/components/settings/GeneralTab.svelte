@@ -15,6 +15,7 @@
 	import X11ServerSetting from './X11ServerSetting.svelte';
 	import ReportProblem from './ReportProblem.svelte';
 	import { getSettings, updateSetting, syncTraySettings } from '#lib/state/settings.svelte.js';
+	import { getSettings as getVaultSettings, saveSettings as saveVaultSettings } from '#lib/ipc/vault.js';
 	import { effectiveThreshold, MIN_PASTE_THRESHOLD } from '#lib/terminal/paste.js';
 	import { t, changeLocale } from '#lib/state/i18n.svelte.js';
 
@@ -56,8 +57,17 @@
 		updateSetting('multilinePasteThreshold', next);
 	}
 
-	function onLastSessionChange(checked: boolean) {
+	async function onLastSessionChange(checked: boolean) {
 		updateSetting('openLastSession', checked);
+		// Exporting a backup leaves a copy of this setting in the vault, and
+		// the copy wins at every unlock: keep it in step, or the switch would
+		// be back where it was on the next launch.
+		try {
+			const saved = await getVaultSettings();
+			if ('openLastSession' in saved) await saveVaultSettings({ ...saved, openLastSession: checked });
+		} catch {
+			// Vault locked: only the copy on this device changes.
+		}
 	}
 
 	async function onMinimizeToTrayChange(checked: boolean) {

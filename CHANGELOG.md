@@ -4,6 +4,20 @@ All notable changes to Reach are documented here.
 
 ## Unreleased
 - **Plugins in Go (prototype)** — A plugin can now be a WebAssembly module, built with the ordinary Go compiler and a small package in `sdk/go`. It runs in a sandbox with no files, network or programs of its own, with capped memory and time, and can only make the calls the user granted. Desktop only; Lua plugins work as before.
+- **Import from Termius** — Sessions › Import now reads Termius's database on this computer, since Termius has no export of its own. Hosts, groups, jump hosts, tags, snippets, passwords and private keys come across; anything already saved is not imported twice. The dialog first gets the list without any secret in it, and passwords and keys are read only for the hosts picked, straight into the vault. What can't be imported faithfully is shown instead of guessed: a host whose jump host is missing can't be picked, since it would connect another way and offer its password there, and entries that can't be decrypted are counted. An imported ProxyCommand or agent forwarding waits for approval, as any other. Desktop only. Contributed by @rilcydev (#193).
+- **Import from MobaXterm** — Sessions › Import now reads a MobaXterm session export (`.mxtsessions`), picked or pasted. SSH, RDP, VNC and WSL sessions come across in their folders, with usernames, Windows domains, key paths and SSH gateways; anything already saved is not imported twice. What can't be imported is listed with the reason: other session types, and RDP or VNC sessions behind an SSH gateway. Passwords are never read. Contributed by @unwarkz (#213).
+- 29 new i18n keys added across all 10 locales. 2648 keys per locale.
+
+## v0.9.7
+- **File explorer: a click no longer downloads the file (macOS and Linux)** — Right-clicking a file, to delete it for example, started downloading it, because any mouse press on a row fetched the file in case it was about to be dragged out. Opening the menu now fetches nothing, and a file over 4 MB is only fetched once it is really dragged. Reported by @sdzywei (#214).
+- No i18n keys added or removed. 2619 keys per locale.
+
+## v0.9.6
+- **Reach opens the tabs you had last time** — "Restore tabs on startup" in Settings > General was saved but nothing ever read it, so Reach always started empty. With it on, the tabs from the last run open again in the same order as soon as the vault is unlocked, and each session logs in by itself with its saved password, key or agent. SSH, RDP, VNC, WSL and local tabs are restored; a session that needs something typed asks for it, and a server that can't be reached keeps its tab, with a Reconnect button. The list is saved as tabs open and close, so it survives a crash, and holds session ids only: logins stay in the vault. Quick Connect logins are not restored, as their password is never kept. Off by default.
+- **The restore switch stays where you put it** — Exporting a backup left a copy of the setting in the vault, which was read back over the real one at every unlock. Changing the switch now updates that copy too.
+- **The assistant and sharing keep working after a reconnect** — A reconnected SSH tab has a new connection id, but its screen was still offered under the old one, so both read an empty terminal. Closing a tab while it reconnects now also calls the connect off, instead of leaving a connection open with no tab.
+- No i18n keys added or removed. 2619 keys per locale.
+>>>>>>> termius-merge
 
 ## v0.9.5
 - **RDP: names of copied files are checked** — Files copied on a remote desktop are only received when every name is a plain one. On Windows a hostile server could name a file so that it was written outside the clipboard folder.

@@ -8,10 +8,10 @@
 	import '@xterm/xterm/css/xterm.css';
 	import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 	import { ptyWrite, ptyResize } from '#lib/ipc/pty.js';
-	import { sshSend, sshResize, sshConnect, sshReady, type SshConnectParams } from '#lib/ipc/ssh.js';
+	import { sshSend, sshResize, sshConnect, sshCancelConnect, sshDisconnect, sshReady, type SshConnectParams } from '#lib/ipc/ssh.js';
 	import { untrustedRefsFromError } from '#lib/ipc/sessions.js';
 	import { noteLineEntered } from '#lib/state/explorer.svelte.js';
-	import { registerBufferReader, unregisterBufferReader } from '#lib/state/terminal-buffer.svelte.js';
+	import { registerBufferReader, unregisterBufferReader, type BufferReader } from '#lib/state/terminal-buffer.svelte.js';
 	import { themeState, terminalContrastFloor } from '#lib/state/theme.svelte.js';
 	import { getSettings, updateSetting } from '#lib/state/settings.svelte.js';
 	import { countPasteLines, shouldWarnOnPaste } from '#lib/terminal/paste.js';
@@ -45,9 +45,11 @@
 		sshConnectParams?: SshConnectParams;
 		onReconnected?: (newConnectionId: string) => void;
 		onReady?: () => void;
+		/** A restored tab's key is locked and its passphrase is not saved: ask for it. */
+		onNeedsPassphrase?: () => void;
 	}
 
-	let { ptyId, type: termType, connectionId, active, visible, onTitleChange, sshConnectParams, onReconnected, onReady }: Props = $props();
+	let { ptyId, type: termType, connectionId, active, visible, onTitleChange, sshConnectParams, onReconnected, onReady, onNeedsPassphrase }: Props = $props();
 	let shown = $derived(visible ?? active);
 
 	// Local state seeded from the `connectionId` prop and overridden in-place on
@@ -58,6 +60,8 @@
 	let currentConnectionId = $state<string | undefined>();
 	let disconnected = $state(false);
 	let reconnecting = $state(false);
+	/** The connect being made, to call off if the tab closes first. */
+	let pendingId: string | undefined;
 
 	$effect.pre(() => {
 		currentConnectionId = connectionId;
@@ -468,6 +472,7 @@
 	}
 
 	function sendData(data: number[]): void {
+		if (termType === 'ssh' && !currentConnectionId) return; // still connecting
 		if (termType === 'ssh' && currentConnectionId) {
 			// A line typed (Enter) may have changed the folder, for an
 			// explorer following this terminal (#162).
@@ -483,6 +488,7 @@
 	}
 
 	function sendResize(cols: number, rows: number): void {
+		if (termType === 'ssh' && !currentConnectionId) return;
 		if (termType === 'ssh' && currentConnectionId) {
 			sshResize(currentConnectionId, cols, rows).catch((err) => {
 				console.error('[Terminal] Failed to resize SSH:', err);
@@ -689,6 +695,17 @@
 		}
 	}
 
+	let bufferReader: BufferReader | undefined;
+	let bufferReaderId: string | undefined;
+
+	/** Offer the buffer under the current connection's id, which a reconnect changes. */
+	function keyBufferReader(): void {
+		if (!bufferReader) return;
+		if (bufferReaderId) unregisterBufferReader(bufferReaderId);
+		bufferReaderId = termType === 'ssh' && currentConnectionId ? currentConnectionId : ptyId;
+		registerBufferReader(bufferReaderId, bufferReader);
+	}
+
 	async function handleReconnect(): Promise<void> {
 		if (!terminal || !sshConnectParams || reconnecting) return;
 		reconnecting = true;
@@ -696,6 +713,8 @@
 
 		const term = terminal;
 		const newId = crypto.randomUUID();
+		const first = !currentConnectionId;
+		pendingId = newId;
 
 		try {
 			term.write(`\r\n\x1b[33m[${t('terminal.reconnecting')}]\x1b[0m\r\n`);
@@ -707,21 +726,36 @@
 				rows: term.rows,
 			});
 
+			if (terminal !== term) {
+				// The tab closed just as it finished.
+				sshDisconnect(newId).catch(() => {});
+				return;
+			}
+
 			// Tear down old event listeners
 			unlistenData?.();
 			unlistenExit?.();
 
 			// Switch to new connection
 			currentConnectionId = newId;
+			keyBufferReader();
 			await setupEventListeners(term);
+			// The window may have changed size while it connected.
+			sendResize(term.cols, term.rows);
 
 			term.write(`\r\n\x1b[32m[${t('terminal.reconnected')}]\x1b[0m\r\n`);
 			onReconnected?.(newId);
 		} catch (err) {
+			if (terminal !== term) return;
+			if (first && /passphrase/i.test(String(err)) && onNeedsPassphrase) {
+				onNeedsPassphrase();
+				return;
+			}
 			const reason = untrustedRefsFromError(err) ? t('pwmanager.untrusted_reopen') : String(err);
 			term.write(`\r\n\x1b[31m[${t('terminal.reconnect_failed')}: ${reason}]\x1b[0m\r\n`);
 			disconnected = true;
 		} finally {
+			pendingId = undefined;
 			reconnecting = false;
 		}
 	}
@@ -758,7 +792,10 @@
 			});
 
 			setupInputHandler(term);
-			setupEventListeners(term);
+			void setupEventListeners(term).then(() => {
+				// A tab restored from the last run comes without a connection.
+				if (termType === 'ssh' && !currentConnectionId) void handleReconnect();
+			});
 			setupResizeObserver(term, fit, containerEl);
 
 			// Detect user changes (e.g. sudo su -) via OSC 2 terminal title updates
@@ -878,8 +915,7 @@
 			};
 			registerTerminalInput(ptyId, snippetInput);
 
-			const bufferId = termType === 'ssh' && currentConnectionId ? currentConnectionId : ptyId;
-			registerBufferReader(bufferId, {
+			bufferReader = {
 				size: () => ({ cols: term.cols, rows: term.rows }),
 				read: (startLine?: number, maxLines?: number) => {
 					const buf = term.buffer.active;
@@ -893,12 +929,13 @@
 					return lines.join('\n').trim();
 				},
 				lineCount: () => term.buffer.active.length
-			});
+			};
+			keyBufferReader();
 		});
 
 		return () => {
-			const bufferId = termType === 'ssh' && currentConnectionId ? currentConnectionId : ptyId;
-			unregisterBufferReader(bufferId);
+			if (pendingId) sshCancelConnect(pendingId).catch(() => {});
+			if (bufferReaderId) unregisterBufferReader(bufferReaderId);
 			if (snippetInput) unregisterTerminalInput(ptyId, snippetInput);
 			unlistenData?.();
 			unlistenExit?.();

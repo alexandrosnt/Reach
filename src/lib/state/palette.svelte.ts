@@ -19,7 +19,8 @@ export type SessionRequest =
 	| { kind: 'quick-connect'; prefill?: TypedAddress };
 
 let open = $state(false);
-let request = $state<SessionRequest | null>(null);
+/** In the order asked: restoring the last tabs can leave several at once. */
+let requests = $state<SessionRequest[]>([]);
 
 export function isPaletteOpen(): boolean {
 	return open;
@@ -39,18 +40,16 @@ export function togglePalette(): void {
 
 /** A request for the session list; the sidebar opens it to carry it out. */
 export function requestSessionAction(r: SessionRequest): void {
-	request = r;
+	requests.push(r);
 }
 
 export function pendingSessionAction(): SessionRequest | null {
-	return request;
+	return requests[0] ?? null;
 }
 
 /** Take the request, so it runs once. */
 export function takeSessionAction(): SessionRequest | null {
-	const r = request;
-	request = null;
-	return r;
+	return requests.shift() ?? null;
 }
 
 let focusRequests = $state(0);
