@@ -13,7 +13,7 @@ use crate::vault::VaultManager;
 
 /// Shared HTTP client used by every plugin's `reach.http.*`. Built once with a
 /// hard request timeout so a slow/hung endpoint cannot stall a plugin hook.
-fn http_client() -> &'static reqwest::Client {
+pub(super) fn http_client() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT.get_or_init(|| {
         crate::http::client_builder()

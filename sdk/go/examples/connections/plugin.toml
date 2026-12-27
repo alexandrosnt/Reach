@@ -1,0 +1,8 @@
+id = "go-connections"
+name = "Connections"
+version = "0.1.0"
+description = "Shows the open SSH connections. An example of a plugin in Go."
+runtime = "wasm"
+entry = "plugin.wasm"
+permissions = ["ssh_list_connections", "notify", "ui"]
+hooks = ["session:connected"]

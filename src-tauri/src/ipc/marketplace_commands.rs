@@ -53,7 +53,7 @@ pub async fn marketplace_install(
     let vault = state.vault_manager.clone();
 
     let mut manager = state.plugin_manager.lock().await;
-    manager.load_plugin(&plugin_id, config, ssh, tunnel, vault, Some(app))
+    manager.load_plugin(&plugin_id, config, ssh, tunnel, vault, Some(app)).await
 }
 
 /// Uninstall a plugin: unload it, then remove its directory and what it was
@@ -65,7 +65,7 @@ pub async fn marketplace_uninstall(
 ) -> Result<(), String> {
     let plugins_dir = {
         let mut mgr = state.plugin_manager.lock().await;
-        let _ = mgr.unload_plugin(&plugin_id);
+        let _ = mgr.unload_plugin(&plugin_id).await;
         mgr.get_plugins_dir()
     };
     uninstall_entry(&plugins_dir, &plugin_id)?;

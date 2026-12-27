@@ -105,6 +105,7 @@ export default defineConfig({
 						{ label: 'OpenTofu', slug: 'features/opentofu' },
 						{ label: 'Databases', slug: 'features/databases' },
 						{ label: 'Plugins', slug: 'features/plugins' },
+						{ label: 'Go Plugins', slug: 'features/go-plugins' },
 						{ label: 'Themes', slug: 'features/themes' },
 						{ label: 'Marketplace', slug: 'features/marketplace' },
 						{ label: 'AI Assistant', slug: 'features/ai-assistant' },
@@ -146,6 +147,7 @@ export default defineConfig({
 					items: [
 						{ label: 'Development Setup', slug: 'development/setup' },
 						{ label: 'Project Architecture', slug: 'development/architecture' },
+						{ label: 'WebAssembly Plugins', slug: 'development/wasm-plugins' },
 					],
 				},
 			],

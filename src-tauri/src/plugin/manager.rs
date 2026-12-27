@@ -9,16 +9,19 @@ use tauri::Emitter;
 use crate::plugin::host_api::{inject_host_api, PluginAppState};
 use crate::plugin::sandbox::{create_sandbox, ExecutionLimits};
 use crate::plugin::schema::*;
+use crate::plugin::wasm::WasmPlugin;
 use crate::ssh::client::SshManager;
 use crate::tunnel::manager::TunnelManager;
 use crate::vault::VaultManager;
 
-/// A loaded plugin instance with its Lua VM.
+/// A loaded plugin with what runs it: a Lua VM or a WASM instance. Neither
+/// when it is off or did not start.
 pub struct PluginInstance {
     pub manifest: PluginManifest,
     pub config: PluginConfig,
     pub status: PluginStatus,
     pub lua: Option<Lua>,
+    pub wasm: Option<WasmPlugin>,
     pub ui_state: Option<PluginUiState>,
     pub plugin_dir: PathBuf,
     pub limits: ExecutionLimits,
@@ -88,7 +91,7 @@ impl PluginManager {
     }
 
     /// Load a plugin by ID, creating its sandboxed VM and calling on_init().
-    pub fn load_plugin(
+    pub async fn load_plugin(
         &mut self,
         plugin_id: &str,
         mut config: PluginConfig,
@@ -131,6 +134,9 @@ impl PluginManager {
             config.version_at_grant = None;
         }
 
+        // A plugin loaded twice would be told of every event twice.
+        self.unregister_hooks(plugin_id);
+
         let limits = ExecutionLimits::default_limits();
 
         if !config.enabled {
@@ -139,6 +145,7 @@ impl PluginManager {
                 config: config.clone(),
                 status: PluginStatus::Disabled,
                 lua: None,
+                wasm: None,
                 ui_state: None,
                 plugin_dir,
                 limits,
@@ -147,9 +154,6 @@ impl PluginManager {
             self.plugins.insert(plugin_id.to_string(), instance);
             return Ok(info);
         }
-
-        // Create sandboxed VM
-        let lua = create_sandbox(&limits).map_err(|e| format!("Sandbox creation failed: {}", e))?;
 
         // Build granted permissions set — intersected with what the manifest
         // currently declares so a stored permission for an API the manifest no
@@ -162,8 +166,6 @@ impl PluginManager {
             .filter(|p| declared.contains(p))
             .cloned()
             .collect();
-
-        // Inject host API
         let plugin_app_state = PluginAppState {
             ssh_manager,
             tunnel_manager,
@@ -171,6 +173,29 @@ impl PluginManager {
             app_handle,
             plugin_id: plugin_id.to_string(),
         };
+
+        if manifest.runtime == PluginRuntime::Wasm {
+            let mut instance = PluginInstance {
+                manifest,
+                config,
+                status: PluginStatus::Running,
+                lua: None,
+                wasm: None,
+                ui_state: None,
+                plugin_dir,
+                limits,
+            };
+            start_wasm(&mut instance, granted, plugin_app_state).await;
+            self.register_hooks(&instance.manifest.hooks, plugin_id);
+            let info = make_plugin_info(&instance);
+            self.plugins.insert(plugin_id.to_string(), instance);
+            return Ok(info);
+        }
+
+        // Create sandboxed VM
+        let lua = create_sandbox(&limits).map_err(|e| format!("Sandbox creation failed: {}", e))?;
+
+        // Inject host API
         inject_host_api(&lua, &granted, plugin_app_state)
             .map_err(|e| format!("Failed to inject host API: {}", e))?;
 
@@ -203,12 +228,7 @@ impl PluginManager {
         };
 
         // Register hooks
-        for hook_name in &manifest.hooks {
-            self.hook_registry
-                .entry(hook_name.clone())
-                .or_default()
-                .push(plugin_id.to_string());
-        }
+        self.register_hooks(&manifest.hooks, plugin_id);
 
         // Check if plugin has UI (has on_ui or initial render)
         let has_ui = lua.globals().get::<mlua::Function>("on_ui").is_ok();
@@ -225,6 +245,7 @@ impl PluginManager {
             config: config.clone(),
             status,
             lua: Some(lua),
+            wasm: None,
             ui_state,
             plugin_dir,
             limits,
@@ -237,8 +258,12 @@ impl PluginManager {
     }
 
     /// Unload a plugin, calling on_unload() first.
-    pub fn unload_plugin(&mut self, plugin_id: &str) -> Result<(), String> {
-        if let Some(instance) = self.plugins.get(plugin_id) {
+    pub async fn unload_plugin(&mut self, plugin_id: &str) -> Result<(), String> {
+        if let Some(instance) = self.plugins.get_mut(plugin_id) {
+            let timeout = instance.hook_timeout();
+            if let Some(wasm) = &mut instance.wasm {
+                wasm.unload(timeout).await;
+            }
             if let Some(ref lua) = instance.lua {
                 if let Ok(func) = lua.globals().get::<mlua::Function>("on_unload") {
                     let _ = func.call::<()>(());
@@ -246,17 +271,28 @@ impl PluginManager {
             }
         }
 
-        // Remove from hook registry
-        for entries in self.hook_registry.values_mut() {
-            entries.retain(|id| id != plugin_id);
-        }
-
+        self.unregister_hooks(plugin_id);
         self.plugins.remove(plugin_id);
         Ok(())
     }
 
+    fn register_hooks(&mut self, hooks: &[String], plugin_id: &str) {
+        for hook_name in hooks {
+            self.hook_registry
+                .entry(hook_name.clone())
+                .or_default()
+                .push(plugin_id.to_string());
+        }
+    }
+
+    fn unregister_hooks(&mut self, plugin_id: &str) {
+        for entries in self.hook_registry.values_mut() {
+            entries.retain(|id| id != plugin_id);
+        }
+    }
+
     /// Reload a plugin.
-    pub fn reload_plugin(
+    pub async fn reload_plugin(
         &mut self,
         plugin_id: &str,
         config: PluginConfig,
@@ -265,7 +301,7 @@ impl PluginManager {
         vault_manager: Arc<tokio::sync::Mutex<VaultManager>>,
         app_handle: Option<tauri::AppHandle>,
     ) -> Result<PluginInfo, String> {
-        self.unload_plugin(plugin_id)?;
+        self.unload_plugin(plugin_id).await?;
         self.load_plugin(
             plugin_id,
             config,
@@ -274,9 +310,10 @@ impl PluginManager {
             vault_manager,
             app_handle,
         )
+        .await
     }
 
-    /// Call an action function in a plugin's Lua VM.
+    /// Call an action of a plugin and get the page it shows after.
     pub async fn call_action(
         &mut self,
         plugin_id: &str,
@@ -287,6 +324,21 @@ impl PluginManager {
             .plugins
             .get_mut(plugin_id)
             .ok_or_else(|| format!("Plugin not found: {}", plugin_id))?;
+
+        let timeout = instance.hook_timeout();
+        if let Some(wasm) = &mut instance.wasm {
+            let mut result = wasm.action(action, &params, timeout).await;
+            if result.is_ok() {
+                match wasm.ui(plugin_id, timeout).await {
+                    Ok(ui) => instance.ui_state = ui,
+                    Err(e) => result = Err(e),
+                }
+            }
+            if let (true, Err(message)) = (wasm.is_dead(), &result) {
+                instance.status = PluginStatus::Error { message: message.clone() };
+            }
+            return result.map(|()| instance.ui_state.clone());
+        }
 
         let lua = instance
             .lua
@@ -354,6 +406,30 @@ impl PluginManager {
             let Some(instance) = self.plugins.get_mut(&plugin_id) else {
                 continue;
             };
+            let timeout = instance.hook_timeout();
+            if let Some(wasm) = &mut instance.wasm {
+                if wasm.is_dead() {
+                    continue;
+                }
+                let mut result = wasm.hook(&event.event_name, &event.data, timeout).await;
+                if result.is_ok() {
+                    match wasm.ui(&plugin_id, timeout).await {
+                        Ok(ui) => {
+                            if let (Some(handle), Some(_)) = (app_handle, &ui) {
+                                let _ = handle.emit("plugin-ui-update", &ui);
+                            }
+                            instance.ui_state = ui;
+                        }
+                        Err(e) => result = Err(e),
+                    }
+                }
+                if let Err(e) = result {
+                    let message = format!("hook '{}' error: {}", event.event_name, e);
+                    tracing::warn!("Plugin '{}' {}", plugin_id, message);
+                    report_failure(instance, app_handle, &plugin_id, message);
+                }
+                continue;
+            }
             let Some(ref lua) = instance.lua else { continue };
 
             let func_name = format!("on_{}", event.event_name.replace(':', "_"));
@@ -365,7 +441,6 @@ impl PluginManager {
             };
 
             instance.limits.reset();
-            let timeout = instance.hook_timeout();
             let call_result = tokio::time::timeout(timeout, func.call_async::<()>(val)).await;
 
             let mut new_error: Option<String> = None;
@@ -399,19 +474,7 @@ impl PluginManager {
             }
 
             if let Some(message) = new_error {
-                instance.status = PluginStatus::Error {
-                    message: message.clone(),
-                };
-                if let Some(handle) = app_handle {
-                    let _ = handle.emit(
-                        "plugin-status-update",
-                        serde_json::json!({
-                            "pluginId": plugin_id,
-                            "status": "error",
-                            "message": message,
-                        }),
-                    );
-                }
+                report_failure(instance, app_handle, &plugin_id, message);
             }
         }
     }
@@ -454,12 +517,59 @@ fn is_plain_path(path: &str) -> bool {
             .all(|c| matches!(c, std::path::Component::Normal(_)))
 }
 
+/// Start a WASM plugin and get its first page. A plugin that fails is kept,
+/// so the user sees why.
+async fn start_wasm(
+    instance: &mut PluginInstance,
+    granted: HashSet<PluginPermission>,
+    app: PluginAppState,
+) {
+    let plugin_id = app.plugin_id.clone();
+    let path = instance.plugin_dir.join(&instance.manifest.entry);
+    let timeout = instance.hook_timeout();
+    let started = async {
+        let mut wasm = WasmPlugin::load(&path, granted, app, timeout).await?;
+        let ui = wasm.ui(&plugin_id, timeout).await?;
+        Ok::<_, String>((wasm, ui))
+    };
+    match started.await {
+        Ok((wasm, ui)) => {
+            instance.wasm = Some(wasm);
+            instance.ui_state = ui;
+        }
+        Err(message) => {
+            tracing::warn!("Plugin '{}' did not start: {}", plugin_id, message);
+            instance.status = PluginStatus::Error { message };
+        }
+    }
+}
+
+/// Mark a plugin as failed and tell the window which one it was.
+fn report_failure(
+    instance: &mut PluginInstance,
+    app_handle: Option<&tauri::AppHandle>,
+    plugin_id: &str,
+    message: String,
+) {
+    if let Some(handle) = app_handle {
+        let _ = handle.emit(
+            "plugin-status-update",
+            serde_json::json!({
+                "pluginId": plugin_id,
+                "status": "error",
+                "message": message,
+            }),
+        );
+    }
+    instance.status = PluginStatus::Error { message };
+}
+
 fn make_plugin_info(instance: &PluginInstance) -> PluginInfo {
-    let has_ui = instance
-        .lua
-        .as_ref()
-        .map(|lua| lua.globals().get::<mlua::Function>("on_ui").is_ok())
-        .unwrap_or(false);
+    let has_ui = match (&instance.lua, &instance.wasm) {
+        (Some(lua), _) => lua.globals().get::<mlua::Function>("on_ui").is_ok(),
+        (_, Some(wasm)) => wasm.has_ui(),
+        _ => false,
+    };
 
     PluginInfo {
         manifest: instance.manifest.clone(),
@@ -507,8 +617,8 @@ mod tests {
     }
 
     /// Code of a plugin nobody turned on must not run, whatever it asks for.
-    #[test]
-    fn a_plugin_without_settings_stays_off() {
+    #[tokio::test]
+    async fn a_plugin_without_settings_stays_off() {
         let dir = std::env::temp_dir().join(format!("reach-plugin-off-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("p")).unwrap();
         std::fs::write(
@@ -519,18 +629,69 @@ mod tests {
         std::fs::write(dir.join("p/main.lua"), "error('ran')").unwrap();
 
         let mut manager = PluginManager::new(dir.clone());
-        let info = manager.load_plugin(
-            "p",
-            PluginConfig::off("p"),
-            Arc::new(tokio::sync::Mutex::new(SshManager::new())),
-            Arc::new(tokio::sync::Mutex::new(TunnelManager::new())),
-            Arc::new(tokio::sync::Mutex::new(VaultManager::new(dir.clone()))),
-            None,
-        );
+        let info = manager
+            .load_plugin(
+                "p",
+                PluginConfig::off("p"),
+                Arc::new(tokio::sync::Mutex::new(SshManager::new())),
+                Arc::new(tokio::sync::Mutex::new(TunnelManager::new())),
+                Arc::new(tokio::sync::Mutex::new(VaultManager::new(dir.clone()))),
+                None,
+            )
+            .await;
         let _ = std::fs::remove_dir_all(&dir);
         let info = info.unwrap();
         assert!(matches!(info.status, PluginStatus::Disabled), "{:?}", info.status);
         assert!(info.granted_permissions.is_empty());
         assert!(manager.plugins["p"].lua.is_none());
+    }
+
+    /// A plugin folder as a user has it, from being turned on to unloaded.
+    #[cfg(not(target_os = "android"))]
+    #[tokio::test]
+    #[ignore = "needs the plugins in sdk/go built"]
+    async fn a_go_plugin_is_loaded_from_its_folder() {
+        let dir = std::env::temp_dir().join(format!("reach-plugin-go-{}", std::process::id()));
+        let id = "go-connections";
+        let from = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../sdk/go/examples/connections");
+        std::fs::create_dir_all(dir.join(id)).unwrap();
+        for file in ["plugin.toml", "plugin.wasm"] {
+            std::fs::copy(from.join(file), dir.join(id).join(file)).unwrap();
+        }
+
+        let mut manager = PluginManager::new(dir.clone());
+        let manifest = manager.discover_plugins().unwrap().remove(0);
+        let mut config = PluginConfig::off(id);
+        config.enabled = true;
+        config.granted_permissions = manifest.permissions;
+        // Twice, as a second Discover does: it must not hear events twice.
+        for _ in 0..2 {
+            let info = manager
+                .load_plugin(
+                    id,
+                    config.clone(),
+                    Arc::new(tokio::sync::Mutex::new(SshManager::new())),
+                    Arc::new(tokio::sync::Mutex::new(TunnelManager::new())),
+                    Arc::new(tokio::sync::Mutex::new(VaultManager::new(dir.clone()))),
+                    None,
+                )
+                .await
+                .unwrap();
+            assert!(matches!(info.status, PluginStatus::Running), "{:?}", info.status);
+            assert!(info.has_ui);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert_eq!(manager.hook_registry["session:connected"], [id]);
+        assert_eq!(manager.get_ui_state(id).unwrap().title, "Connections");
+        let event = HookEvent { event_name: "session:connected".into(), data: serde_json::json!({}) };
+        manager.dispatch_hook(&event, None).await;
+        let status = &manager.plugins[id].status;
+        assert!(matches!(status, PluginStatus::Running), "{status:?}");
+        assert!(manager.call_action(id, "count", serde_json::json!({})).await.unwrap().is_some());
+
+        manager.unload_plugin(id).await.unwrap();
+        assert!(manager.hook_registry["session:connected"].is_empty());
+        assert!(manager.list_plugins().is_empty());
     }
 }

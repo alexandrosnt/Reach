@@ -87,8 +87,16 @@ async fn live_compose_on_this_computer() {
     assert!(host.info.compose);
     for (action, states) in [(Stop, vec!["exited"]), (Start, vec!["running"]), (Restart, vec!["running"]), (Down, vec![])] {
         println!("{action:?}: {}", host.compose("reach-check", action).await.unwrap());
-        let list = host.containers().await.unwrap();
-        let now: Vec<_> = list.iter().filter(|c| c.name.starts_with("reach-check")).map(|c| c.state.as_str()).collect();
+        // Compose can return a moment before the engine lists the new state.
+        let mut now = Vec::new();
+        for _ in 0..50 {
+            let list = host.containers().await.unwrap();
+            now = list.into_iter().filter(|c| c.name.starts_with("reach-check")).map(|c| c.state).collect();
+            if now == states {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
         assert_eq!(now, states, "{action:?}");
     }
 }

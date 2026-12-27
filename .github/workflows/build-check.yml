@@ -126,6 +126,22 @@ jobs:
           $env:REACH_RDP_PASSWORD = $password
           cargo test --lib -- --ignored --nocapture live_rdp_login
 
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.27'
+          cache: false
+
+      # Real Go plugins, one of them hostile, in the sandbox of this platform.
+      - name: Go plugins
+        shell: bash
+        run: |
+          (cd sdk/go && go vet ./... && go test ./...)
+          for dir in examples/connections testdata/probe; do
+            (cd sdk/go/$dir && GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared -o plugin.wasm)
+          done
+          cd src-tauri && cargo test --lib go_ -- --ignored
+
       # Each platform compiles its own code (Windows Hello, Touch ID, USB
       # security keys), so each one is linted: no warning gets merged.
       - name: Clippy
