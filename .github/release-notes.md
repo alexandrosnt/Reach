@@ -1,10 +1,11 @@
-Your last sessions open again when you start Reach.
+Right-clicking a file no longer downloads it.
 
-- Settings > General > Restore tabs on startup now works. The tabs you had
-  open come back in the same order once the vault is unlocked, and each
-  session logs in with what is saved for it. A server that can't be reached
-  keeps its tab. Off by default.
-- The assistant and sharing keep working after a session reconnects.
+- File explorer on macOS and Linux: right-clicking a file, to delete it for
+  example, started a download. Now it only opens the menu. A file over 4 MB
+  is only fetched once you drag it out of the window.
+
+New in 0.9.6: Settings > General > Restore tabs on startup opens your last
+tabs again. Off by default.
 
 0.9.5 has security fixes: if you come from an older version, plugins you use
 have to be turned on once.

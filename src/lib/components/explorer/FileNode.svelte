@@ -1,6 +1,8 @@
 <script lang="ts">
 	import type { FileEntry, DetailColumn } from '#lib/state/explorer.svelte.js';
 	import { formatModified } from '#lib/explorer/format.js';
+	import { isDragPress } from '#lib/explorer/drag-out.js';
+	import { isMac } from '#lib/platform.js';
 	import { t } from '#lib/state/i18n.svelte.js';
 
 	interface Props {
@@ -51,7 +53,7 @@
 	class:active
 	class:downloadable={!entry.isDirectory && !!ondownload}
 	draggable={!entry.isDirectory}
-	onmousedown={() => onpressstart?.()}
+	onmousedown={(e) => { if (isDragPress(e, isMac())) onpressstart?.(); }}
 	ondragstart={(e) => {
 		// preventDefault stops the webview running its own drag alongside the
 		// native one, which would show two drag images and drop nothing.
@@ -124,7 +126,7 @@
 	{/if}
 
 	{#if !entry.isDirectory && ondownload}
-		<button class="download-btn" onclick={(e) => { e.stopPropagation(); ondownload?.(); }} type="button" title={t('explorer.download')} aria-label={t('explorer.download')}>
+		<button class="download-btn" onmousedown={(e) => e.stopPropagation()} onclick={(e) => { e.stopPropagation(); ondownload?.(); }} type="button" title={t('explorer.download')} aria-label={t('explorer.download')}>
 			<svg width="12" height="12" viewBox="0 0 24 24" fill="none">
 				<path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
 				<polyline points="7 10 12 15 17 10" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
