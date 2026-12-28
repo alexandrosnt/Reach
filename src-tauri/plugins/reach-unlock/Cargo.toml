@@ -5,6 +5,9 @@ description = "Reach's Android side of vault unlock: fingerprint through the And
 edition = "2021"
 license = "MIT"
 publish = false
+# Named although Cargo would find it: Dependabot copies only the manifests, and
+# Cargo rejects `links` there without this line.
+build = "build.rs"
 # tauri-build finds a plugin's Android library through the DEP_<links>_* variables
 # this name produces, and wires it into the generated Android project.
 links = "tauri-plugin-reach-unlock"
