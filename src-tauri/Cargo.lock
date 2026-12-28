@@ -1367,6 +1367,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "cpal"
+version = "0.18.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6f02e8d0327b42d3e2e4ab2119af397344eb9fc54a34bf0ddeaa1277af8681f1"
+dependencies = [
+ "alsa",
+ "block2",
+ "coreaudio-rs",
+ "dasp_sample",
+ "jni 0.22.4",
+ "js-sys",
+ "libc",
+ "mach2 0.6.0",
+ "ndk",
+ "ndk-context",
+ "num-derive 0.4.2",
+ "num-traits",
+ "objc2",
+ "objc2-audio-toolbox",
+ "objc2-avf-audio",
+ "objc2-core-audio",
+ "objc2-core-audio-types",
+ "objc2-core-foundation",
+ "objc2-foundation",
+ "web-sys",
+ "windows 0.62.2",
+ "windows-core 0.62.2",
+]
+
+[[package]]
 name = "cpp_demangle"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4123,7 +4153,7 @@ version = "0.7.0"
 source = "git+https://github.com/Devolutions/IronRDP?rev=bfd16a2e5573d4cd6617dd71b2802b4e7b944a59#bfd16a2e5573d4cd6617dd71b2802b4e7b944a59"
 dependencies = [
  "bytemuck",
- "cpal",
+ "cpal 0.17.3",
  "ironrdp-error",
  "ironrdp-rdpeai",
  "ironrdp-rdpsnd",
@@ -5459,6 +5489,7 @@ version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "13a380031deed8e99db00065c45937da434ca987c034e13b87e4441f9e4090be"
 dependencies = [
+ "bitflags 2.13.2",
  "objc2",
  "objc2-foundation",
 ]
@@ -6922,7 +6953,7 @@ dependencies = [
  "bytes",
  "chacha20poly1305",
  "chrono",
- "cpal",
+ "cpal 0.18.2",
  "crypto_secretbox",
  "cryptoki",
  "cryptoki-sys",
