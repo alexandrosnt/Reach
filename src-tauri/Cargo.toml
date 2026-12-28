@@ -80,7 +80,7 @@ sha1 = "0.11"
 glob = "0.3"
 gethostname = "1"
 whoami = "2"
-if-addrs = "0.15"
+if-addrs = "0.16"
 # The socket options ssh_config sets (IPQoS, TCPKeepAlive, binding).
 socket2 = { version = "0.6", features = ["all"] }
 # Keychain/credential storage
