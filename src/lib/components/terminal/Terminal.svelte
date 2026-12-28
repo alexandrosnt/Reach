@@ -44,7 +44,8 @@
 		onTitleChange?: (title: string) => void;
 		sshConnectParams?: SshConnectParams;
 		onReconnected?: (newConnectionId: string) => void;
-		onReady?: () => void;
+		/** The terminal listens; its size is what a local shell should start with. */
+		onReady?: (cols: number, rows: number) => void;
 		/** A restored tab's key is locked and its passphrase is not saved: ask for it. */
 		onNeedsPassphrase?: () => void;
 	}
@@ -487,13 +488,16 @@
 		}
 	}
 
+	// A local shell starts only at onReady, with the size of that moment.
+	let listening = false;
+
 	function sendResize(cols: number, rows: number): void {
 		if (termType === 'ssh' && !currentConnectionId) return;
 		if (termType === 'ssh' && currentConnectionId) {
 			sshResize(currentConnectionId, cols, rows).catch((err) => {
 				console.error('[Terminal] Failed to resize SSH:', err);
 			});
-		} else {
+		} else if (listening) {
 			ptyResize(ptyId, cols, rows).catch((err) => {
 				console.error('[Terminal] Failed to resize PTY:', err);
 			});
@@ -686,7 +690,10 @@
 			}
 		});
 
-		onReady?.();
+		// Fitted first: the shell must not start at the default 80x24.
+		if (fitAddon && containerEl) safeFitAndResize(term, fitAddon, containerEl);
+		listening = true;
+		onReady?.(term.cols, term.rows);
 
 		// Listeners are attached — tell the SSH backend to flush any buffered
 		// output (motd/banner) emitted before this terminal mounted.
