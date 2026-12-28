@@ -1,11 +1,14 @@
-Right-clicking a file no longer downloads it.
+Import your sessions from Termius and MobaXterm.
 
-- File explorer on macOS and Linux: right-clicking a file, to delete it for
-  example, started a download. Now it only opens the menu. A file over 4 MB
-  is only fetched once you drag it out of the window.
-
-New in 0.9.6: Settings > General > Restore tabs on startup opens your last
-tabs again. Off by default.
+- Sessions > + > Import from Termius: hosts, groups, jump hosts, snippets,
+  passwords and keys, read from Termius on this computer.
+  By rilcydev.
+- Sessions > + > Import from MobaXterm: SSH, RDP, VNC and WSL sessions with
+  their folders and SSH gateways, from a .mxtsessions export. Passwords are
+  not imported. By unwarkz.
+- Local terminals start at the size of their tab. Programs like vim or htop
+  used only a corner of it until the window was resized.
+- Prototype: plugins written in Go, run in a sandbox. Desktop only.
 
 0.9.5 has security fixes: if you come from an older version, plugins you use
 have to be turned on once.
