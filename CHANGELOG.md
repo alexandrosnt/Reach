@@ -2,10 +2,11 @@
 
 All notable changes to Reach are documented here.
 
-## Unreleased
+## v0.9.8
 - **Plugins in Go (prototype)** — A plugin can now be a WebAssembly module, built with the ordinary Go compiler and a small package in `sdk/go`. It runs in a sandbox with no files, network or programs of its own, with capped memory and time, and can only make the calls the user granted. Desktop only; Lua plugins work as before.
 - **Import from Termius** — Sessions › Import now reads Termius's database on this computer, since Termius has no export of its own. Hosts, groups, jump hosts, tags, snippets, passwords and private keys come across; anything already saved is not imported twice. The dialog first gets the list without any secret in it, and passwords and keys are read only for the hosts picked, straight into the vault. What can't be imported faithfully is shown instead of guessed: a host whose jump host is missing can't be picked, since it would connect another way and offer its password there, and entries that can't be decrypted are counted. An imported ProxyCommand or agent forwarding waits for approval, as any other. Desktop only. Contributed by @rilcydev (#193).
 - **Import from MobaXterm** — Sessions › Import now reads a MobaXterm session export (`.mxtsessions`), picked or pasted. SSH, RDP, VNC and WSL sessions come across in their folders, with usernames, Windows domains, key paths and SSH gateways; anything already saved is not imported twice. What can't be imported is listed with the reason: other session types, and RDP or VNC sessions behind an SSH gateway. Passwords are never read. Contributed by @unwarkz (#213).
+- **Local terminals start at the size of their tab** — The shell in a new local, WSL or container tab was told its window is 80x24, however large the tab, because the real size was sent just before the shell existed. Full-screen programs such as vim or htop used a corner of the tab until the window was resized.
 - 29 new i18n keys added across all 10 locales. 2648 keys per locale.
 
 ## v0.9.7

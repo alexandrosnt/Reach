@@ -186,13 +186,13 @@
 
 	// A local tab's PTY starts once its terminal listens, so the first
 	// output (a WSL distro's banner, a prompt) is not lost.
-	function handleTerminalReady(tab: (typeof tabs)[number]) {
+	function handleTerminalReady(tab: (typeof tabs)[number], cols: number, rows: number) {
 		if (tab.type === 'local' && !spawnedPtys.has(tab.id)) {
 			spawnedPtys.add(tab.id);
 			// A tab opened for a program (a WSL distro, a container) runs that;
 			// any other gets the shell chosen in Settings.
 			const preferred = tab.localCommand ? undefined : getSettings().defaultShell;
-			ptySpawn(tab.id, tab.localCommand?.program, undefined, undefined, tab.localCommand?.args, preferred).catch((err) => {
+			ptySpawn(tab.id, tab.localCommand?.program, cols, rows, tab.localCommand?.args, preferred).catch((err) => {
 				console.error(`Failed to spawn PTY for tab ${tab.id}:`, err);
 			});
 		}
@@ -356,7 +356,7 @@
 									onTitleChange={(title) => handleTerminalTitleChange(tab.id, title)}
 									sshConnectParams={tab.sshConnectParams}
 									onReconnected={(newId) => updateTabConnection(tab.id, newId)}
-									onReady={() => handleTerminalReady(tab)}
+									onReady={(cols, rows) => handleTerminalReady(tab, cols, rows)}
 									onNeedsPassphrase={() => askPassphrase(tab)}/>
 							{/if}
 						</div>
