@@ -1,4 +1,6 @@
 pub mod webview_commands;
+#[cfg(mobile)]
+pub mod android_commands;
 pub mod dragout_commands;
 pub mod ai_commands;
 pub mod plugin_commands;

@@ -87,6 +87,13 @@ class UriArgs {
 }
 
 @InvokeArg
+class KeepSessionsArgs {
+    var count: Int = 0
+    var channelName: String = "Reach"
+    var text: String = ""
+}
+
+@InvokeArg
 class HmacSecretArgs {
     lateinit var rpId: String
     var credentialIds: Array<String> = arrayOf()
@@ -111,6 +118,17 @@ class HmacSecretArgs {
 class UnlockPlugin(private val activity: Activity) : Plugin(activity) {
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
+
+    // ----- Open sessions ----------------------------------------------------
+
+    @Command
+    fun keepSessions(invoke: Invoke) {
+        val args = invoke.parseArgs(KeepSessionsArgs::class.java)
+        main.post {
+            SessionService.update(activity, args.count, args.channelName, args.text)
+            invoke.resolve()
+        }
+    }
 
     // ----- Fingerprint -----------------------------------------------------
 

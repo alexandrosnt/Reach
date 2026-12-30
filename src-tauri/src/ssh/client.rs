@@ -2648,6 +2648,10 @@ async fn ssh_session_task(
     const BACKLOG_CAP: usize = 2 * 1024 * 1024;
     let mut ready = false;
     let mut backlog: Vec<String> = Vec::new();
+    // Whether the server closed the session, and whether the connection went
+    // without that: only then does the phone app connect again by itself.
+    let mut closed = false;
+    let mut lost = false;
     let mut backlog_bytes = 0usize;
     // LogLevel: what was logged while connecting (the banner among it)
     // comes first; later lines follow as they are logged.
@@ -2738,8 +2742,10 @@ async fn ssh_session_task(
                         tracing::info!("SSH '{}' received EOF", connection_id);
                         break;
                     }
+                    Some(ChannelMsg::Close) => closed = true,
                     None => {
                         tracing::info!("SSH '{}' channel closed", connection_id);
+                        lost = !closed;
                         break;
                     }
                     _ => {}
@@ -2807,6 +2813,7 @@ async fn ssh_session_task(
                 }
             }
             _ = &mut write_failed => {
+                lost = !closed;
                 break;
             }
             cmd = cmd_rx.recv() => {
@@ -2893,7 +2900,7 @@ async fn ssh_session_task(
         let _ = app_handle.emit(&data_event, &tail);
     }
 
-    if let Err(e) = app_handle.emit(&exit_event, ()) {
+    if let Err(e) = app_handle.emit(&exit_event, lost.then_some("lost")) {
         tracing::error!("Failed to emit '{}': {}", exit_event, e);
     }
     if let Some(cl) = extras.connlog.as_ref() {

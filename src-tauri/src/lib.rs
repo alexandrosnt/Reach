@@ -43,6 +43,8 @@ use std::sync::atomic::Ordering;
 use state::AppState;
 use tracing_subscriber::EnvFilter;
 
+#[cfg(mobile)]
+use ipc::android_commands::*;
 use ipc::ansible_commands::*;
 use ipc::db_commands::*;
 use ipc::ai_commands::*;
@@ -758,6 +760,8 @@ pub fn run() {
     #[cfg(not(desktop))]
     {
         builder = builder.invoke_handler(tauri::generate_handler![
+            // Mobile only: keep open sessions running in the background.
+            android_keep_sessions,
             // MCP server. Off until the user enables it; nothing here starts
             // a listener or shares a session on its own.
             mcp_start,

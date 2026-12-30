@@ -83,6 +83,14 @@ SSH is implemented in pure Rust via russh — no OpenSSH dependency. Connections
 
 Data flows through an async event loop using `tokio::select!` to handle both incoming data from the server and outgoing keystrokes from you simultaneously. Stderr is merged with stdout so you see everything in one stream.
 
+## In the Background on Android
+
+While a session is open, Reach shows a notification and keeps running behind other apps, so an SSH, RDP or VNC session stays connected while you look at something else. Android asks once for permission to show the notification; the sessions are kept either way. Closing the last session, or swiping Reach away, ends it.
+
+SSH sessions on Android send a keepalive every 60 seconds, unless `ServerAliveInterval` is set. If an SSH connection drops all the same, Reach connects again when you come back to it. That starts a new shell: use `tmux` or `screen` on the server for work that must survive it.
+
+Some phones stop background apps on their own. If yours does, set Reach's battery use to unrestricted in the Android settings.
+
 ## Jump Host Chains
 
 If your session has a ProxyJump chain configured, Reach connects through each hop using SSH `direct-tcpip` channels. The chain is ordered outermost-first — connect to bastion A, tunnel through to bastion B, then reach the target. All intermediate connections stay alive for the duration. See the [Jump Hosts](../jump-hosts/) page for details.

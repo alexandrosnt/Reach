@@ -8,6 +8,8 @@
 	import StartScreen from '#lib/components/layout/StartScreen.svelte';
 	import { ptySpawn, ptyClose } from '#lib/ipc/pty.js';
 	import { getSettings } from '#lib/state/settings.svelte.js';
+	import { androidKeepSessions } from '#lib/ipc/android.js';
+	import { isMobile } from '#lib/platform.js';
 	import { sshDisconnect } from '#lib/ipc/ssh.js';
 	import { monitoringStart, monitoringStop, monitoringGetStats, monitoringStartWsl } from '#lib/ipc/monitoring.js';
 	import { updateStats, removeStats } from '#lib/state/monitoring.svelte.js';
@@ -197,6 +199,15 @@
 			});
 		}
 	}
+
+	// On Android, Reach keeps running behind other apps while a session is open.
+	let openSessions = $derived(tabs.filter((x) => x.type !== 'local' && x.link !== 'down').length);
+	$effect(() => {
+		if (!isMobile() || isEditorWindow) return;
+		androidKeepSessions(openSessions, t('android.sessions_channel'), t('android.sessions_open', { count: openSessions })).catch((err) => {
+			console.error('Failed to keep sessions running in the background:', err);
+		});
+	});
 
 	// Track SSH connections opened in tabs
 	$effect(() => {

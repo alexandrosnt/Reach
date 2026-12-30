@@ -7,6 +7,9 @@
 //!   guidance, "Include a cryptographic solution");
 //! - FIDO2 security keys over USB and NFC, through Yubico's yubikit-android.
 //!
+//! It also holds the service that keeps open sessions running in the
+//! background (`SessionService.kt`), being Reach's only Kotlin library.
+//!
 //! On every other platform the plugin registers and does nothing.
 
 use tauri::{

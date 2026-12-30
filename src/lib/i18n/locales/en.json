@@ -174,6 +174,8 @@
   "terminal.reconnecting": "Reconnecting...",
   "terminal.reconnected": "Reconnected",
   "terminal.reconnect_failed": "Reconnect failed",
+  "android.sessions_channel": "Open sessions",
+  "android.sessions_open": "Open sessions: {{count}}",
   "session.connect": "Connect",
   "session.disconnect": "Disconnect",
   "session.edit": "Edit",

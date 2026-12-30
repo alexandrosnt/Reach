@@ -174,6 +174,8 @@
   "terminal.reconnecting": "Opětovné připojování...",
   "terminal.reconnected": "Znovu připojeno",
   "terminal.reconnect_failed": "Opětovné připojení selhalo",
+  "android.sessions_channel": "Otevřené relace",
+  "android.sessions_open": "Otevřené relace: {{count}}",
   "session.connect": "Připojit",
   "session.disconnect": "Odpojit",
   "session.edit": "Upravit",

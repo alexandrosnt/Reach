@@ -220,7 +220,12 @@ pub fn resolve_session(opts: &SshOptions, host: &str, port: u16, user: &str) -> 
 /// name (as ssh does for each ProxyJump hop), without the session's own
 /// lines, which are for the target.
 pub fn plan_for(opts: Option<&SshOptions>, host: &str, port: u16, user: &str, jump: bool) -> super::apply::Plan {
-    let base = russh::client::Config::default();
+    let base = russh::client::Config {
+        // A phone's network forgets an idle connection within minutes, and
+        // says nothing. ServerAliveInterval replaces this, 0 included.
+        keepalive_interval: cfg!(target_os = "android").then_some(std::time::Duration::from_secs(60)),
+        ..Default::default()
+    };
     let Some(opts) = opts.filter(|o| !o.is_empty()) else {
         let empty = Resolved::empty(host);
         return super::apply::Plan::new(&empty, base, &[], false);

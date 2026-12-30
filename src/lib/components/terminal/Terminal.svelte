@@ -63,6 +63,9 @@
 	let reconnecting = $state(false);
 	/** The connect being made, to call off if the tab closes first. */
 	let pendingId: string | undefined;
+	/** The connection dropped, rather than the shell ending. */
+	let lost = false;
+	let lastResume = 0;
 
 	$effect.pre(() => {
 		currentConnectionId = connectionId;
@@ -682,11 +685,15 @@
 			}
 		});
 
-		unlistenExit = await listen<{ code: number }>(exitEventName, (event) => {
-			const code = event.payload?.code ?? 0;
+		unlistenExit = await listen<{ code: number } | 'lost' | null>(exitEventName, (event) => {
+			const code = (typeof event.payload === 'object' ? event.payload?.code : undefined) ?? 0;
 			term.write(`\r\n\x1b[90m[Process exited with code ${code}]\x1b[0m\r\n`);
 			if (termType === 'ssh') {
 				disconnected = true;
+				if (event.payload === 'lost') {
+					lost = true;
+					resume();
+				}
 			}
 		});
 
@@ -711,6 +718,18 @@
 		if (bufferReaderId) unregisterBufferReader(bufferReaderId);
 		bufferReaderId = termType === 'ssh' && currentConnectionId ? currentConnectionId : ptyId;
 		registerBufferReader(bufferReaderId, bufferReader);
+	}
+
+	/**
+	 * On a phone, connect again by itself after a dropped connection: the
+	 * network changes, and Android may cut Reach off while another app is in
+	 * front. Never while hidden, and not twice within 30 seconds, so a server
+	 * that drops every connection is not asked over and over.
+	 */
+	function resume(): void {
+		if (!onPhone || !lost || document.hidden || Date.now() - lastResume < 30_000) return;
+		lastResume = Date.now();
+		void handleReconnect();
 	}
 
 	async function handleReconnect(): Promise<void> {
@@ -745,6 +764,8 @@
 
 			// Switch to new connection
 			currentConnectionId = newId;
+			// Only now: after a failed try, coming back to Reach tries again.
+			lost = false;
 			keyBufferReader();
 			await setupEventListeners(term);
 			// The window may have changed size while it connected.
@@ -1035,6 +1056,13 @@
 			focusNow();
 			queueMicrotask(focusNow);
 		});
+	});
+
+	// Back from another app: a session lost meanwhile connects again.
+	$effect(() => {
+		if (!onPhone || termType !== 'ssh') return;
+		document.addEventListener('visibilitychange', resume);
+		return () => document.removeEventListener('visibilitychange', resume);
 	});
 
 	// The tab shows whether this SSH session is still connected.
