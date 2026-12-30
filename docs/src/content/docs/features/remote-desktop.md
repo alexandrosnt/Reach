@@ -20,6 +20,8 @@ Network Level Authentication is on. The desktop is rendered at the size of the p
 
 Android has no file clipboard, so it shares text only.
 
+To keep the clipboard out of an RDP desktop, turn off **Share the clipboard** in the session's settings. It is on by default, and a change applies the next time you connect.
+
 **The cursor** is drawn by Reach from the shapes the server sends, not by the server into the picture. It moves with your real mouse and changes to an I-beam or a hand where the remote application wants one.
 
 ## How the picture is delivered

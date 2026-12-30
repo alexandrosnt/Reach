@@ -270,6 +270,8 @@
   "session.rdp_share_folder": "Share a folder (optional)",
   "session.rdp_share_hint": "Aparece en el escritorio remoto como una unidad. No disponible en Android.",
   "session.rdp_share_browse": "Examinar",
+  "session.rdp_clipboard": "Compartir el portapapeles",
+  "session.rdp_clipboard_hint": "Copiar y pegar texto y archivos entre este equipo y el escritorio remoto. El cambio se aplica en la próxima conexión.",
   "session.rdp_domain": "Dominio (opcional)",
   "rdp.fullscreen": "Pantalla completa",
   "rdp.exit_fullscreen": "Salir de pantalla completa",

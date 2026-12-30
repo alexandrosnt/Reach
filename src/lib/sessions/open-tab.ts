@@ -119,6 +119,7 @@ export function openRdpTab(session: SessionConfig, password: string, passwordRef
 		sessionId: session.id,
 		domain: session.domain ?? undefined,
 		sharePath: session.share_path ?? undefined,
+		shareClipboard: session.share_clipboard ?? undefined,
 		width: 0,
 		height: 0,
 	};

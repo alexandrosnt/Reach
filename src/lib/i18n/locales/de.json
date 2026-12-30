@@ -270,6 +270,8 @@
   "session.rdp_share_folder": "Share a folder (optional)",
   "session.rdp_share_hint": "Erscheint im Remote-Desktop als Laufwerk. Auf Android nicht verfügbar.",
   "session.rdp_share_browse": "Durchsuchen",
+  "session.rdp_clipboard": "Zwischenablage teilen",
+  "session.rdp_clipboard_hint": "Text und Dateien zwischen diesem Computer und dem Remote-Desktop kopieren und einfügen. Eine Änderung gilt ab der nächsten Verbindung.",
   "session.rdp_domain": "Domäne (optional)",
   "rdp.fullscreen": "Vollbild",
   "rdp.exit_fullscreen": "Vollbild beenden",

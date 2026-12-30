@@ -270,6 +270,8 @@
   "session.rdp_share_folder": "Share a folder (optional)",
   "session.rdp_share_hint": "Εμφανίζεται στην απομακρυσμένη επιφάνεια εργασίας ως μονάδα δίσκου. Δεν είναι διαθέσιμο στο Android.",
   "session.rdp_share_browse": "Αναζήτηση",
+  "session.rdp_clipboard": "Κοινή χρήση προχείρου",
+  "session.rdp_clipboard_hint": "Αντιγραφή και επικόλληση κειμένου και αρχείων μεταξύ αυτού του υπολογιστή και της απομακρυσμένης επιφάνειας εργασίας. Η αλλαγή ισχύει από την επόμενη σύνδεση.",
   "session.rdp_domain": "Τομέας (προαιρετικό)",
   "rdp.fullscreen": "Πλήρης οθόνη",
   "rdp.exit_fullscreen": "Έξοδος από πλήρη οθόνη",

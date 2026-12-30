@@ -68,6 +68,10 @@ pub struct SessionConfig {
     /// A local folder shown inside the remote desktop as a drive, RDP only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub share_path: Option<String>,
+    /// RDP only: `false` keeps the clipboard out of the remote desktop.
+    /// Absent means shared, as in every session saved before this existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub share_clipboard: Option<bool>,
     /// Key sessions only: offer the SSH agent's keys if this session's own key
     /// is refused. Off unless the user turned it on; see `build_auth`.
     #[serde(default, skip_serializing_if = "Option::is_none")]

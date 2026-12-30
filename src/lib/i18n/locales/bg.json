@@ -270,6 +270,8 @@
   "session.rdp_share_folder": "Share a folder (optional)",
   "session.rdp_share_hint": "Показва се в отдалечения работен плот като диск. Не е налично на Android.",
   "session.rdp_share_browse": "Преглед",
+  "session.rdp_clipboard": "Споделяне на клипборда",
+  "session.rdp_clipboard_hint": "Копиране и поставяне на текст и файлове между този компютър и отдалечения работен плот. Промяната важи от следващото свързване.",
   "session.rdp_domain": "Домейн (по избор)",
   "rdp.fullscreen": "Цял екран",
   "rdp.exit_fullscreen": "Изход от цял екран",

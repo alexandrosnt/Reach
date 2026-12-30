@@ -88,6 +88,9 @@ pub struct RdpConnectParams {
     /// A local folder to show inside the desktop as a drive.
     #[serde(default)]
     pub share_path: Option<String>,
+    /// `false` leaves the clipboard channel out; absent means shared.
+    #[serde(default)]
+    pub share_clipboard: Option<bool>,
     /// Advertise the graphics pipeline. Off unless the user turned it on.
     #[serde(default)]
     pub graphics_pipeline: bool,
@@ -95,6 +98,12 @@ pub struct RdpConnectParams {
     /// seen at rather than being scaled after the fact.
     pub width: u16,
     pub height: u16,
+}
+
+impl RdpConnectParams {
+    fn shares_clipboard(&self) -> bool {
+        self.share_clipboard != Some(false)
+    }
 }
 
 /// Lifecycle, sent as a Tauri event named `rdp-status-{id}`.
@@ -247,7 +256,8 @@ struct Open {
     /// a page navigation does that — so the session survives it.
     frames: Arc<std::sync::Mutex<Channel<InvokeResponseBody>>>,
     /// Dropped with the entry, which is what ends the clipboard thread.
-    clipboard: clipboard::ClipboardHandle,
+    /// `None` when this session does not share the clipboard.
+    clipboard: Option<clipboard::ClipboardHandle>,
 }
 
 #[derive(Default)]
@@ -314,13 +324,20 @@ impl RdpManager {
         // Sixteen control events may queue before the producer backpressures.
         // Frames are not counted against this; see the module docs.
         let (out_tx, out_rx) = output_channel(16);
-        let client = RdpClient::new(config, out_tx).with_desktop_updates();
+        let mut client = RdpClient::new(config, out_tx).with_desktop_updates();
         let input = client.input_sender();
 
         // The clipboard has a thread of its own; see the clipboard module.
-        let (clipboard, clip_factory) = clipboard::spawn(&id, input.clone(), app.clone())
-            .map_err(|e| format!("could not start the RDP clipboard thread: {e}"))?;
-        let mut client = client.with_cliprdr_backend_factory(Box::new(clip_factory));
+        // Switched off, neither it nor the channel exists.
+        let clipboard = if params.shares_clipboard() {
+            let (handle, factory) = clipboard::spawn(&id, input.clone(), app.clone())
+                .map_err(|e| format!("could not start the RDP clipboard thread: {e}"))?;
+            client = client.with_cliprdr_backend_factory(Box::new(factory));
+            Some(handle)
+        } else {
+            tracing::info!("RDP {id}: clipboard not shared");
+            None
+        };
 
         // A shared folder rides the device channel as one drive. The native
         // backends serve it: IronRDP's own on Windows, its Unix one on the
@@ -370,7 +387,11 @@ impl RdpManager {
     pub fn clipboard_sync(&self, id: &str) -> Result<(), String> {
         self.open
             .get(id)
-            .map(|open| open.clipboard.sync())
+            .map(|open| {
+                if let Some(clipboard) = &open.clipboard {
+                    clipboard.sync();
+                }
+            })
             .ok_or_else(|| format!("no RDP session {id}"))
     }
 
@@ -599,7 +620,7 @@ fn build_config(
         .with_server_pointer(true)
         .with_pointer_software_rendering(false)
         // Our own backend, handed to the client in `connect`.
-        .with_clipboard(ClipboardType::Enable)
+        .with_clipboard(if p.shares_clipboard() { ClipboardType::Enable } else { ClipboardType::Disable })
         // Always, folder or no folder. Windows starts audio redirection only
         // when the device channel is present: without it the "Remote Audio"
         // device never appears and the sound channel stays silent (IronRDP
@@ -1255,6 +1276,18 @@ mod tests {
         assert_eq!(back.number_of_wheel_rotation_units, 120);
         let fwd = mouse_pdu(0, 0, "wheel", 0, 120).unwrap();
         assert!(!fwd.flags.contains(PointerFlags::WHEEL_NEGATIVE));
+    }
+
+    #[test]
+    fn clipboard_is_shared_unless_switched_off() {
+        let mode = |extra: &str| {
+            let json = format!(r#"{{"id":"t","host":"h","port":3389,"username":"u","width":800,"height":600{extra}}}"#);
+            let params: RdpConnectParams = serde_json::from_str(&json).unwrap();
+            build_config(&params, Arc::new(|_: &[u8], _: &str, _: &str| true)).unwrap().channels().clipboard
+        };
+        assert_eq!(mode(""), ClipboardType::Enable);
+        assert_eq!(mode(r#","shareClipboard":true"#), ClipboardType::Enable);
+        assert_eq!(mode(r#","shareClipboard":false"#), ClipboardType::Disable);
     }
 
     #[test]

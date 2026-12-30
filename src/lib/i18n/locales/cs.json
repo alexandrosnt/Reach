@@ -270,6 +270,8 @@
   "session.rdp_share_folder": "Sdílet složku (nepovinné)",
   "session.rdp_share_hint": "Ve vzdálené ploše se zobrazí jako jednotka. Na Androidu není k dispozici.",
   "session.rdp_share_browse": "Procházet",
+  "session.rdp_clipboard": "Sdílet schránku",
+  "session.rdp_clipboard_hint": "Kopírování a vkládání textu a souborů mezi tímto počítačem a vzdálenou plochou. Změna se projeví při příštím připojení.",
   "session.rdp_domain": "Doména (nepovinné)",
   "rdp.fullscreen": "Celá obrazovka",
   "rdp.exit_fullscreen": "Ukončit celou obrazovku",

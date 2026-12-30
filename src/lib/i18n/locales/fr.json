@@ -270,6 +270,8 @@
   "session.rdp_share_folder": "Share a folder (optional)",
   "session.rdp_share_hint": "Apparaît dans le bureau distant comme un lecteur. Non disponible sur Android.",
   "session.rdp_share_browse": "Parcourir",
+  "session.rdp_clipboard": "Partager le presse-papiers",
+  "session.rdp_clipboard_hint": "Copier et coller du texte et des fichiers entre cet ordinateur et le bureau distant. Un changement s'applique à la prochaine connexion.",
   "session.rdp_domain": "Domaine (facultatif)",
   "rdp.fullscreen": "Plein écran",
   "rdp.exit_fullscreen": "Quitter le plein écran",

@@ -270,6 +270,8 @@
   "session.rdp_share_folder": "Share a folder (optional)",
   "session.rdp_share_hint": "在远程桌面中显示为一个驱动器。Android 上不可用。",
   "session.rdp_share_browse": "浏览",
+  "session.rdp_clipboard": "共享剪贴板",
+  "session.rdp_clipboard_hint": "在此计算机与远程桌面之间复制和粘贴文本与文件。更改将在下次连接时生效。",
   "session.rdp_domain": "域（可选）",
   "rdp.fullscreen": "全屏",
   "rdp.exit_fullscreen": "退出全屏",

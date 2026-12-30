@@ -46,6 +46,8 @@ export interface SessionConfig {
   domain?: string | null;
   /** A local folder shown inside the remote desktop as a drive, RDP only. */
   share_path?: string | null;
+  /** RDP only: `false` keeps the clipboard out of the desktop; absent means shared. */
+  share_clipboard?: boolean | null;
   /** VNC only: a saved SSH session to reach the server through. */
   via_session_id?: string | null;
   /** Key sessions: also offer the SSH agent's keys if this key is refused. Off by default. */
@@ -127,6 +129,7 @@ export async function sessionCreate(params: {
   /** For RDP: what the machine is, since the protocol cannot say. */
   detectedOs?: string | null;
   sharePath?: string | null;
+  shareClipboard?: boolean | null;
   viaSessionId?: string | null;
   tryAgentKeys?: boolean | null;
   sshOptions?: SshOptions | null;
@@ -148,6 +151,7 @@ export async function sessionCreate(params: {
     domain: params.domain?.trim() ? params.domain.trim() : null,
     detectedOs: params.detectedOs ?? null,
     sharePath: params.sharePath?.trim() ? params.sharePath.trim() : null,
+    shareClipboard: params.shareClipboard ?? null,
     viaSessionId: params.viaSessionId || null,
     tryAgentKeys: params.tryAgentKeys || null,
     sshOptions: params.sshOptions ?? null,

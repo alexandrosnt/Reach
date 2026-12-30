@@ -37,6 +37,7 @@
 	/** RDP only: the protocol cannot say what the machine is (xrdp claims to be Windows), so the user does. */
 	let os = $state<'windows' | 'linux'>('windows');
 	let sharePath = $state('');
+	let shareClipboard = $state(true);
 	/** VNC only: the saved SSH session to go through, or '' for direct. */
 	let viaSessionId = $state('');
 	let wslDistro = $state('');
@@ -125,6 +126,7 @@
 			domain = editSession.domain ?? '';
 			os = editSession.detected_os === 'linux' ? 'linux' : 'windows';
 			sharePath = editSession.share_path ?? '';
+			shareClipboard = editSession.share_clipboard !== false;
 			viaSessionId = editSession.via_session_id ?? '';
 			wslDistro = editSession.wsl_distro ?? '';
 			name = editSession.name;
@@ -177,6 +179,7 @@
 			domain = '';
 			os = 'windows';
 			sharePath = '';
+			shareClipboard = true;
 			viaSessionId = '';
 			name = '';
 			host = '';
@@ -311,6 +314,7 @@
 					// A session that changed protocol changed machine type too.
 					detected_os: rdp ? os : (kind === sessionKind(editSession) ? editSession.detected_os : null),
 					share_path: rdp ? (sharePath.trim() || null) : null,
+					share_clipboard: rdp && !shareClipboard ? false : null,
 					via_session_id: via,
 					try_agent_keys: !desktop && authType === 'Key' && tryAgentKeys ? true : null,
 					wsl_distro: kind === 'wsl' ? wslDistro.trim() : null,
@@ -333,6 +337,7 @@
 					domain: rdp ? domain : null,
 					detectedOs: rdp ? os : null,
 					sharePath: rdp ? sharePath : null,
+					shareClipboard: rdp && !shareClipboard ? false : null,
 					viaSessionId: via,
 					tryAgentKeys: !desktop && authType === 'Key' && tryAgentKeys,
 					sshOptions: sshOptionsToSave,
@@ -488,6 +493,13 @@
 					</Button>
 				</div>
 				<p class="shell-hint">{t('session.rdp_share_hint')}</p>
+			</div>
+			<div class="shell-field">
+				<label class="jump-toggle">
+					<input type="checkbox" bind:checked={shareClipboard} disabled={saving} />
+					<span class="jump-toggle-text">{t('session.rdp_clipboard')}</span>
+				</label>
+				<p class="shell-hint">{t('session.rdp_clipboard_hint')}</p>
 			</div>
 		{:else if kind === 'vnc'}
 			<div class="shell-field">

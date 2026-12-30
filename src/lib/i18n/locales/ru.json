@@ -270,6 +270,8 @@
   "session.rdp_share_folder": "Share a folder (optional)",
   "session.rdp_share_hint": "Отображается в удалённом рабочем столе как диск. Недоступно на Android.",
   "session.rdp_share_browse": "Обзор",
+  "session.rdp_clipboard": "Общий буфер обмена",
+  "session.rdp_clipboard_hint": "Копирование и вставка текста и файлов между этим компьютером и удалённым рабочим столом. Изменение вступит в силу при следующем подключении.",
   "session.rdp_domain": "Домен (необязательно)",
   "rdp.fullscreen": "Полный экран",
   "rdp.exit_fullscreen": "Выйти из полноэкранного режима",

@@ -17,6 +17,7 @@ async fn login(password: &str) -> Result<(), String> {
         password_ref: None,
         domain: String::new(),
         share_path: None,
+        share_clipboard: None,
         graphics_pipeline: false,
         width: 1024,
         height: 768,
