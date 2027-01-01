@@ -2,8 +2,9 @@
 
 All notable changes to Reach are documented here.
 
-## Unreleased
+## v0.9.9
 - **Drag sessions into your own order** — Sessions in the list can be dragged up and down, with the mouse anywhere on the row or by the handle, and stay where they were put. It works inside folders, into another folder at a chosen place, and for several selected sessions at once; the list scrolls when a drag reaches its edge, and Escape calls the drag off. The order is kept on this device, so arranging a shared vault does not rearrange it for its other members. New sessions are added at the end. Requested by @AliceT8d (#227).
+- **Dependencies** — 34 minor crate updates, among them tokio, redis and zip, and if-addrs 0.16 and libloading 0.9.
 - No i18n keys added or removed. 2648 keys per locale.
 
 ## v0.9.8
