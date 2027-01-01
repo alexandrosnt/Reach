@@ -54,6 +54,8 @@
 	import type { SecretRef } from '#lib/ipc/pwmanager.js';
 	import { untrack } from 'svelte';
 	import { positionMenu } from '#lib/utils/positionMenu.js';
+	import { completeOrder, inOrder, placeBeside } from '#lib/sessions/manual-order.js';
+	import { sessionOrder, setSessionOrder } from '#lib/state/session-order.svelte.js';
 	import { buildFolderTree, canMoveFolder, folderPath, type FolderTreeNode } from '#lib/sessions/folder-tree.js';
 	import { vaultState, checkState, initIdentity, importIdentity, ALL_VAULTS, loadVaultFilter, type VaultFilter } from '#lib/state/vault.svelte.js';
 
@@ -197,7 +199,7 @@
 
 	// Filter sessions by selected vault, then by search query
 	let filteredSessions = $derived.by(() => {
-		let result = sessions.filter(s => {
+		let result = inOrder(sessions, sessionOrder()).filter(s => {
 			if (selectedVaultId === ALL_VAULTS) return true;
 			if (selectedVaultId === null) return !s.vault_id;
 			return s.vault_id === selectedVaultId;
@@ -458,41 +460,127 @@
 	}
 
 	// Drag & drop via pointer events (HTML5 DnD doesn't work in Tauri WebView2 on Windows)
-	let dragSession = $state<SessionConfig | undefined>();
+	/** How far the pointer moves before a press becomes a drag, not a click. */
+	const DRAG_START_PX = 5;
+	/** This near the list's top or bottom edge, a drag scrolls it. */
+	const SCROLL_EDGE_PX = 32;
+	const SCROLL_STEP_PX = 8;
+
+	let listEl = $state<HTMLDivElement | undefined>();
+	let dragIds = $state<string[]>([]);
 	let dropTarget = $state<string | null | undefined>();
-	let dragging = $state(false);
+	/** The session the dragged ones would go next to, and on which side. */
+	let dropBeside = $state<{ id: string; after: boolean } | undefined>();
+	let dragging = $derived(dragIds.length > 0);
+	let draggingFromFolder = $derived(sessions.some(s => s.folder_id && dragIds.includes(s.id)));
+
+	function findDropPlace(x: number, y: number): void {
+		const el = document.elementFromPoint(x, y);
+		const folderId = el?.closest<HTMLElement>('[data-folder-id]')?.dataset.folderId;
+		dropTarget = folderId === '__ungrouped__' ? null : folderId;
+		dropBeside = undefined;
+
+		const row = el?.closest<HTMLElement>('[data-session-id]');
+		if (row) {
+			const { top, height } = row.getBoundingClientRect();
+			dropBeside = { id: row.dataset.sessionId!, after: y > top + height / 2 };
+		} else if (dropTarget === null && !el?.closest('.no-folder-drop')) {
+			// The empty space under the list is its end.
+			const last = listEl?.querySelector('.ungrouped-drop > [data-session-id]:last-child');
+			const id = folderTree.ungrouped.at(-1)?.id;
+			if (last && id && y > last.getBoundingClientRect().bottom) dropBeside = { id, after: true };
+		}
+		if (dropBeside && dragIds.includes(dropBeside.id)) dropBeside = undefined;
+	}
+
+	function scrollNearEdge(y: number): boolean {
+		if (!listEl) return false;
+		const { top, bottom } = listEl.getBoundingClientRect();
+		const before = listEl.scrollTop;
+		if (y < top + SCROLL_EDGE_PX) listEl.scrollTop -= SCROLL_STEP_PX;
+		else if (y > bottom - SCROLL_EDGE_PX) listEl.scrollTop += SCROLL_STEP_PX;
+		return listEl.scrollTop !== before;
+	}
+
+	/** Releasing the mouse after a drag also clicks, which would connect. */
+	function ignoreNextClick(): void {
+		const swallow = (e: MouseEvent) => {
+			e.preventDefault();
+			e.stopPropagation();
+		};
+		window.addEventListener('click', swallow, true);
+		setTimeout(() => window.removeEventListener('click', swallow, true));
+	}
+
+	async function dropSessions(ids: string[], folderId: string | null | undefined, beside: typeof dropBeside): Promise<void> {
+		if (beside) {
+			const order = completeOrder(sessionOrder(), sessions.map(s => s.id));
+			setSessionOrder(placeBeside(order, ids, beside.id, beside.after));
+		}
+		if (folderId === undefined) return;
+		if (sessions.some(s => ids.includes(s.id) && (s.folder_id ?? null) !== folderId)) await moveIds(ids, folderId);
+	}
 
 	function handleDragStart(e: PointerEvent, session: SessionConfig): void {
-		dragSession = session;
-		dragging = true;
-		const onMove = (me: PointerEvent) => {
-			if (!dragSession) return;
-			// Find drop target by checking which folder header we're over
-			dropTarget = undefined;
-			const el = document.elementFromPoint(me.clientX, me.clientY);
-			if (el) {
-				const folderEl = el.closest('[data-folder-id]') as HTMLElement | null;
-				if (folderEl) {
-					dropTarget = folderEl.dataset.folderId === '__ungrouped__' ? null : folderEl.dataset.folderId!;
-				} else {
-					dropTarget = undefined;
-				}
+		if (e.button !== 0) return;
+		const { pointerId, clientX: startX, clientY: startY } = e;
+		let x = startX;
+		let y = startY;
+		let frame = 0;
+
+		function autoScroll(): void {
+			if (scrollNearEdge(y)) findDropPlace(x, y);
+			frame = requestAnimationFrame(autoScroll);
+		}
+		function onMove(me: PointerEvent): void {
+			if (me.pointerId !== pointerId) return;
+			x = me.clientX;
+			y = me.clientY;
+			if (!dragging) {
+				if (Math.hypot(x - startX, y - startY) < DRAG_START_PX) return;
+				dragIds = targetsOf(session);
+				frame = requestAnimationFrame(autoScroll);
 			}
-		};
-		const onUp = async () => {
+			findDropPlace(x, y);
+		}
+		function stop(): void {
+			cancelAnimationFrame(frame);
 			window.removeEventListener('pointermove', onMove);
 			window.removeEventListener('pointerup', onUp);
-			const session = dragSession;
-			const target = dropTarget;
-			dragSession = undefined;
+			window.removeEventListener('pointercancel', onCancel);
+			window.removeEventListener('keydown', onKey, true);
+			dragIds = [];
 			dropTarget = undefined;
-			dragging = false;
-			if (session && target !== undefined && (selected.has(session.id) || session.folder_id !== target)) {
-				await moveIds(targetsOf(session), target);
-			}
-		};
+			dropBeside = undefined;
+		}
+		function onUp(ue: PointerEvent): void {
+			if (ue.pointerId !== pointerId) return;
+			const ids = dragIds;
+			const target = dropTarget;
+			const beside = dropBeside;
+			stop();
+			if (ids.length === 0) return;
+			ignoreNextClick();
+			void dropSessions(ids, target, beside);
+		}
+		function onCancel(ce: PointerEvent): void {
+			if (ce.pointerId === pointerId) stop();
+		}
+		function onKey(ke: KeyboardEvent): void {
+			if (ke.key !== 'Escape' || !dragging) return;
+			ke.stopPropagation();
+			stop();
+		}
 		window.addEventListener('pointermove', onMove);
 		window.addEventListener('pointerup', onUp);
+		window.addEventListener('pointercancel', onCancel);
+		window.addEventListener('keydown', onKey, true);
+	}
+
+	/** With a mouse the whole row can be dragged; by touch it scrolls the list,
+	 *  and only the handle drags. */
+	function onRowPointerDown(e: PointerEvent, session: SessionConfig): void {
+		if (e.pointerType === 'mouse' && (e.target as Element).closest('.card-main')) handleDragStart(e, session);
 	}
 
 	// Right-click context menu
@@ -1146,7 +1234,18 @@
 			<button class="delete-cancel-btn" onclick={() => (deleteConfirm = null)}>{t('common.cancel')}</button>
 		</div>
 	{:else}
-		<div class:folder-session={depth >= 0} style:padding-left={depth >= 0 ? `${Math.min(depth + 1, 8) * 14}px` : undefined}>
+		<!-- svelte-ignore a11y_no_static_element_interactions -->
+		<div
+			class={['session-row', {
+				'folder-session': depth >= 0,
+				dragged: dragIds.includes(session.id),
+				'drop-before': dropBeside?.id === session.id && !dropBeside.after,
+				'drop-after': dropBeside?.id === session.id && dropBeside.after
+			}]}
+			data-session-id={session.id}
+			onpointerdown={(e) => onRowPointerDown(e, session)}
+			style:padding-left={depth >= 0 ? `${Math.min(depth + 1, 8) * 14}px` : undefined}
+		>
 			<SessionCard {session} vault={selectedVaultId === ALL_VAULTS && session.vault_id ? (vaultState.vaults.get(session.vault_id) ?? null) : null} onconnect={() => handleConnect(session)} onedit={() => handleEdit(session)} ondelete={() => handleDelete(session)} oncontextmenu={(e) => openSessionContextMenu(e, session)} ondragstart={(e) => handleDragStart(e, session)} ondragend={() => {}} {selecting} selected={selected.has(session.id)} onselect={(e) => toggleSelect(session, e)} />
 		</div>
 	{/if}
@@ -1155,7 +1254,7 @@
 {#snippet folderNode(node: FolderTreeNode)}
 	<div class="folder-node" data-folder-id={node.folder.id}>
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
-		<div class="folder-header" class:drop-active={dropTarget === node.folder.id && dragging} data-folder-id={node.folder.id} style:padding-left={`${6 + Math.min(node.depth, 8) * 14}px`} oncontextmenu={(e) => openFolderContextMenu(e, node.folder)}>
+		<div class="folder-header" class:drop-active={dropTarget === node.folder.id && !dropBeside} data-folder-id={node.folder.id} style:padding-left={`${6 + Math.min(node.depth, 8) * 14}px`} oncontextmenu={(e) => openFolderContextMenu(e, node.folder)}>
 			{#if renamingFolderId === node.folder.id}
 				<form class="new-folder-form" onsubmit={(e) => { e.preventDefault(); void handleRenameFolder(); }}>
 					<input class="new-folder-input" type="text" aria-label={t('session.folder_name')} bind:value={renameFolderName} use:focusAndSelect onkeydown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); renamingFolderId = null; } }} />
@@ -1374,14 +1473,15 @@
 			{#if creatingFolder}{@render newFolderRow()}{/if}
 			<!-- svelte-ignore a11y_no_static_element_interactions -->
 			<!-- svelte-ignore a11y_click_events_have_key_events -->
-			<div class="sessions-scroll" data-folder-id="__ungrouped__" class:drop-active={dropTarget === null && dragging} oncontextmenu={openBackgroundContextMenu} onclick={closeContextMenu}>
-				{#if dragging}
-					<div class="no-folder-drop" data-folder-id="__ungrouped__" class:drop-active={dropTarget === null}><FaIcon icon={faFolder} size={12} /><span>{t('session.no_folder')}</span></div>
-				{/if}
+			<div class="sessions-scroll" class:dragging bind:this={listEl} data-folder-id="__ungrouped__" class:drop-active={dropTarget === null && !dropBeside} oncontextmenu={openBackgroundContextMenu} onclick={closeContextMenu}>
 				{#each folderTree.roots as node (node.folder.id)}{@render folderNode(node)}{/each}
 				<div class="ungrouped-drop" data-folder-id="__ungrouped__">
 					{#each folderTree.ungrouped as session (session.id)}{@render sessionRow(session, -1)}{/each}
 				</div>
+				<!-- Under the list, so that it does not push the rows down as a drag starts. -->
+				{#if draggingFromFolder}
+					<div class="no-folder-drop" data-folder-id="__ungrouped__" class:drop-active={dropTarget === null && !dropBeside}><FaIcon icon={faFolder} size={12} /><span>{t('session.no_folder')}</span></div>
+				{/if}
 			</div>
 		{/if}
 	{/if}
@@ -2001,6 +2101,46 @@
 		padding-left: 12px;
 	}
 
+	.session-row {
+		position: relative;
+	}
+
+	.session-row.dragged {
+		opacity: 0.45;
+	}
+
+	/* Where the dragged sessions would go. */
+	.session-row.drop-before::before,
+	.session-row.drop-after::after {
+		content: '';
+		position: absolute;
+		left: 4px;
+		right: 4px;
+		height: 2px;
+		border-radius: 1px;
+		background-color: var(--color-accent);
+		pointer-events: none;
+		z-index: 1;
+	}
+
+	.session-row.drop-before::before {
+		top: 0;
+	}
+
+	.session-row.drop-after::after {
+		bottom: 0;
+	}
+
+	.sessions-scroll.dragging {
+		cursor: grabbing;
+		user-select: none;
+		-webkit-user-select: none;
+	}
+
+	.sessions-scroll.dragging :global(*) {
+		cursor: grabbing;
+	}
+
 	.context-menu {
 		position: fixed;
 		min-width: 180px;
@@ -2086,6 +2226,10 @@
 		color: var(--color-text-secondary);
 		font-size: var(--text-sm);
 		flex-shrink: 0;
+		position: sticky;
+		bottom: 0;
+		z-index: 1;
+		background-color: var(--color-bg-elevated);
 	}
 
 	.ungrouped-drop {

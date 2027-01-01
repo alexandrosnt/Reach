@@ -1,6 +1,6 @@
 {
   "name": "reach",
-  "version": "0.9.8",
+  "version": "0.9.9",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -38,6 +38,7 @@
     "ansible:test": "node scripts/ansible-recap-test.mjs && node scripts/ansible-sessions-test.mjs",
     "saved-tabs:test": "node scripts/saved-tabs-test.mjs",
     "session-folders:test": "node --import ./scripts/resolve-lib.mjs scripts/session-folders-test.mjs",
+    "session-order:test": "node scripts/session-order-test.mjs",
     "webgl-atlas:test": "node scripts/webgl-atlas-test.mjs"
   },
   "dependencies": {

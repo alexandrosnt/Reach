@@ -2,6 +2,11 @@
 
 All notable changes to Reach are documented here.
 
+## v0.9.9
+- **Drag sessions into your own order** — Sessions in the list can be dragged up and down, with the mouse anywhere on the row or by the handle, and stay where they were put. It works inside folders, into another folder at a chosen place, and for several selected sessions at once; the list scrolls when a drag reaches its edge, and Escape calls the drag off. The order is kept on this device, so arranging a shared vault does not rearrange it for its other members. New sessions are added at the end. Requested by @AliceT8d (#227).
+- **Dependencies** — 34 minor crate updates, among them tokio, redis and zip, and if-addrs 0.16 and libloading 0.9.
+- No i18n keys added or removed. 2648 keys per locale.
+
 ## v0.9.8
 - **Plugins in Go (prototype)** — A plugin can now be a WebAssembly module, built with the ordinary Go compiler and a small package in `sdk/go`. It runs in a sandbox with no files, network or programs of its own, with capped memory and time, and can only make the calls the user granted. Desktop only; Lua plugins work as before.
 - **Import from Termius** — Sessions › Import now reads Termius's database on this computer, since Termius has no export of its own. Hosts, groups, jump hosts, tags, snippets, passwords and private keys come across; anything already saved is not imported twice. The dialog first gets the list without any secret in it, and passwords and keys are read only for the hosts picked, straight into the vault. What can't be imported faithfully is shown instead of guessed: a host whose jump host is missing can't be picked, since it would connect another way and offer its password there, and entries that can't be decrypted are counted. An imported ProxyCommand or agent forwarding waits for approval, as any other. Desktop only. Contributed by @rilcydev (#193).
@@ -18,7 +23,6 @@ All notable changes to Reach are documented here.
 - **The restore switch stays where you put it** — Exporting a backup left a copy of the setting in the vault, which was read back over the real one at every unlock. Changing the switch now updates that copy too.
 - **The assistant and sharing keep working after a reconnect** — A reconnected SSH tab has a new connection id, but its screen was still offered under the old one, so both read an empty terminal. Closing a tab while it reconnects now also calls the connect off, instead of leaving a connection open with no tab.
 - No i18n keys added or removed. 2619 keys per locale.
->>>>>>> termius-merge
 
 ## v0.9.5
 - **RDP: names of copied files are checked** — Files copied on a remote desktop are only received when every name is a plain one. On Windows a hostile server could name a file so that it was written outside the clipboard folder.
