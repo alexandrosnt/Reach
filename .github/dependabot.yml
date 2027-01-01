@@ -12,6 +12,16 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "wasmtime-wasi"
         update-types: ["version-update:semver-major"]
+      # Their types are handed to and from Tauri, wry and webview2-com, so all
+      # of them have to be on the same version. Lift this once Tauri moves.
+      - dependency-name: "windows"
+        versions: [">=0.63"]
+      - dependency-name: "windows-core"
+        versions: [">=0.63"]
+      # The version the RDP client plays sound with, so it is built only once.
+      # Lift this when IronRDP moves.
+      - dependency-name: "cpal"
+        versions: [">=0.18"]
     groups:
       cargo-minor:
         update-types: ["minor", "patch"]
