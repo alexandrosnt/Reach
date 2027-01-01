@@ -47,7 +47,7 @@ If you just need to connect once without saving anything, type the address into 
 
 ## Organizing Sessions
 
-**Folders** let you group sessions together. You can nest folders inside other folders. Drag sessions between folders to reorganize.
+**Folders** let you group sessions together. You can nest folders inside other folders. Drag sessions between folders to reorganize. Drag a session up or down to set its place in the list; the order is kept on this device.
 
 **Tags** are comma-separated labels you can add to any session. Use them for filtering when your session list gets long.
 
