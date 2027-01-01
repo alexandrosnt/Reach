@@ -193,7 +193,7 @@ http = "1"
 kube = { version = "4.2", default-features = false, features = ["client", "rustls-tls", "ring", "ws"] }
 k8s-openapi = { version = "0.28", features = ["v1_32"] }
 # YAML for viewing and editing resources: the same parser kube itself uses.
-serde-saphyr = { version = "0.0.29", features = ["serialize"] }
+serde-saphyr = { version = "3.2.0", features = ["serialize"] }
 
 # PTY, Serial, Autostart, Updater, native drag-out (desktop only)
 [target.'cfg(not(target_os = "android"))'.dependencies]
