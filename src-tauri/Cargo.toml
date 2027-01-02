@@ -190,7 +190,7 @@ http = "1"
 # Kubernetes: the standard Rust client, rustls only (no OpenSSL), with `ws` for
 # exec, attach and port-forward. k8s-openapi needs one API version: the lowest
 # it offers, so the types fit the widest range of clusters.
-kube = { version = "4.2", default-features = false, features = ["client", "rustls-tls", "ring", "ws"] }
+kube = { version = "5.3", default-features = false, features = ["client", "rustls-tls", "ring", "ws"] }
 k8s-openapi = { version = "0.28", features = ["v1_32"] }
 # YAML for viewing and editing resources: the same parser kube itself uses.
 serde-saphyr = { version = "3.2.0", features = ["serialize"] }
