@@ -177,7 +177,7 @@ ironrdp-tls = { git = "https://github.com/Devolutions/IronRDP", rev = "bfd16a2e5
 ironrdp-egfx = { git = "https://github.com/Devolutions/IronRDP", rev = "bfd16a2e5573d4cd6617dd71b2802b4e7b944a59", features = ["openh264-bundled"] }
 ironrdp-pdu = { git = "https://github.com/Devolutions/IronRDP", rev = "bfd16a2e5573d4cd6617dd71b2802b4e7b944a59" }
 ironrdp-graphics = { git = "https://github.com/Devolutions/IronRDP", rev = "bfd16a2e5573d4cd6617dd71b2802b4e7b944a59" }
-smallvec = "1"
+smallvec = "2"
 # Docker and Podman: the Engine API client. Remote engines go over an SSH
 # channel of Reach's own (src/container/transport.rs); `pipe` is the local
 # socket or Windows named pipe, for an engine on this computer.
