@@ -2,6 +2,11 @@
 
 All notable changes to Reach are documented here.
 
+## Unreleased
+- **Bitwarden and Vaultwarden as a password manager** — Settings › Password managers has a second provider, *Bitwarden / Vaultwarden (CLI)*. It uses the official Bitwarden command-line client (`bw`) with your personal API key and your master password, so a session can take its password from a Bitwarden or Vaultwarden login item. Reach asks for the master password when it needs it (or keeps it in the vault, if you choose that), gives `bw` its own data folder for each account, and syncs before each fetch, so a changed password is used at the next connect. The `bw` program passes the same checks as the Passbolt CLI, and it gets only an allowlist of environment variables: `NODE_OPTIONS`, `NODE_TLS_REJECT_UNAUTHORIZED` and `NODE_EXTRA_CA_CERTS` never reach it. Desktop only.
+- **Bitwarden and Vaultwarden without the CLI** — A third provider, *Bitwarden / Vaultwarden*, does the same with Reach's own client of the Bitwarden server API: nothing to install, and it also works on Android. Reach signs in with the API key, downloads the encrypted vault and opens it in memory with the master password, so the master password and the vault keys never leave Reach. It supports PBKDF2 and Argon2id accounts, organization items and item keys. It checks the MAC of each encrypted value before it decrypts it, refuses key derivation settings outside Bitwarden's own limits, follows no redirects and writes nothing to disk. One fetch takes about a second, against a few seconds with `bw`.
+- 29 new i18n keys added across all 10 locales, and `pwmanager.intro` changed. 2677 keys per locale.
+
 ## v0.9.9
 - **Drag sessions into your own order** — Sessions in the list can be dragged up and down, with the mouse anywhere on the row or by the handle, and stay where they were put. It works inside folders, into another folder at a chosen place, and for several selected sessions at once; the list scrolls when a drag reaches its edge, and Escape calls the drag off. The order is kept on this device, so arranging a shared vault does not rearrange it for its other members. New sessions are added at the end. Requested by @AliceT8d (#227).
 - **Dependencies** — 34 minor crate updates, among them tokio, redis and zip, and if-addrs 0.16 and libloading 0.9.

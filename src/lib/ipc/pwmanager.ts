@@ -13,9 +13,9 @@ import { invoke } from '@tauri-apps/api/core';
 
 /** A pointer to an entry in a password manager. Not secret. */
 export interface SecretRef {
-	/** Provider id, e.g. "passbolt". */
+	/** Provider id: "passbolt", "bitwarden_cli" or "bitwarden". */
 	provider: string;
-	/** The provider's id for the entry (Passbolt: the resource UUID). */
+	/** The provider's id for the entry (Passbolt: the resource UUID; Bitwarden: the item UUID). */
 	entry_id: string;
 	/** The entry's name when it was picked; for display only, never trusted. */
 	label?: string | null;
@@ -77,9 +77,33 @@ export interface PassboltView {
 	passphrase_cached: boolean;
 }
 
+/** The two Bitwarden providers: Reach's own client, and the `bw` CLI. */
+export type BitwardenProviderId = 'bitwarden' | 'bitwarden_cli';
+
+/** The settings of one Bitwarden provider. */
+export interface BitwardenView {
+	/** CLI only: the `bw` binary; null = found on PATH. Stored on this device only. Must be named bw / bw.exe. Always null for the built-in client. */
+	cli_path: string | null;
+	/** The Bitwarden or Vaultwarden server, e.g. https://vault.bitwarden.com. */
+	server_url: string;
+	/** The personal API key's client_id ("user.<uuid>"). Not secret. */
+	client_id: string;
+	timeout_secs: number;
+	has_client_secret: boolean;
+	has_master_password: boolean;
+	/** Ask for the master password when a sign-in needs it, or keep it in Reach's vault. */
+	password_mode: PassboltPassphraseMode;
+	/** How long an asked master password is kept in memory; 0 = not kept. */
+	password_remember_secs: number;
+	/** An asked master password is in memory right now. */
+	password_cached: boolean;
+}
+
 export interface PasswordManagersView {
 	enabled: boolean;
 	passbolt: PassboltView;
+	bitwarden_cli: BitwardenView;
+	bitwarden: BitwardenView;
 }
 
 export interface PassboltConfigInput {
@@ -103,9 +127,28 @@ export interface PassboltConfigInput {
 	clear_totp_secret?: boolean;
 }
 
+export interface BitwardenConfigInput {
+	/** CLI only: saved on this device only; checked on disk when it changes and the feature is on. Ignored for the built-in client. */
+	cli_path: string | null;
+	server_url: string;
+	client_id: string;
+	timeout_secs: number;
+	/** "ask" removes a stored master password on save; a password sent with "ask" is ignored. */
+	password_mode: PassboltPassphraseMode;
+	password_remember_secs: number;
+	/** Absent or null keeps what is stored. */
+	client_secret?: string | null;
+	master_password?: string | null;
+	clear_client_secret?: boolean;
+	clear_master_password?: boolean;
+}
+
 export interface PasswordManagersConfigInput {
 	enabled: boolean;
 	passbolt: PassboltConfigInput;
+	/** Always send both: one left out is saved as the defaults. */
+	bitwarden_cli: BitwardenConfigInput;
+	bitwarden: BitwardenConfigInput;
 }
 
 export interface TestResult {
@@ -146,6 +189,14 @@ export function pwmanagerList(provider: string, query?: string | null, refresh?:
 /** The non-secret part of a view, as the input for a save that changes no secret. */
 export function configInputFromView(view: PasswordManagersView): PasswordManagersConfigInput {
 	const p = view.passbolt;
+	const bw = (b: BitwardenView): BitwardenConfigInput => ({
+		cli_path: b.cli_path,
+		server_url: b.server_url,
+		client_id: b.client_id,
+		timeout_secs: b.timeout_secs,
+		password_mode: b.password_mode,
+		password_remember_secs: b.password_remember_secs,
+	});
 	return {
 		enabled: view.enabled,
 		passbolt: {
@@ -157,6 +208,8 @@ export function configInputFromView(view: PasswordManagersView): PasswordManager
 			passphrase_mode: p.passphrase_mode,
 			passphrase_remember_secs: p.passphrase_remember_secs,
 		},
+		bitwarden_cli: bw(view.bitwarden_cli),
+		bitwarden: bw(view.bitwarden),
 	};
 }
 
@@ -171,10 +224,12 @@ export const PASSPHRASE_PROMPT_CLOSED_EVENT = 'pwmanager-passphrase-prompt-close
 
 export interface PassphrasePrompt {
 	promptId: string;
-	/** "passbolt" */
+	/** "passbolt", "bitwarden_cli" or "bitwarden" */
 	provider: string;
-	/** "Passbolt" */
+	/** "Passbolt", "Bitwarden (CLI)" or "Bitwarden" */
 	providerName: string;
+	/** What the secret is called in the question. */
+	secretKind: 'passphrase' | 'master_password';
 	reason: 'connect' | 'list' | 'test' | 'other';
 	/** What is being connected to, for "connect". */
 	target: string | null;

@@ -6939,6 +6939,7 @@ dependencies = [
 name = "reach"
 version = "0.9.9"
 dependencies = [
+ "aes 0.9.3",
  "anyhow",
  "apple-native-keyring-store",
  "arboard",
@@ -6948,6 +6949,7 @@ dependencies = [
  "block2",
  "bollard",
  "bytes",
+ "cbc",
  "chacha20poly1305",
  "chrono",
  "cpal",
@@ -6962,6 +6964,7 @@ dependencies = [
  "glob",
  "hickory-resolver",
  "hkdf",
+ "hmac 0.13.0",
  "http 1.6.0",
  "http-body-util",
  "hyper 0.14.32",
@@ -6991,11 +6994,13 @@ dependencies = [
  "objc2-foundation",
  "objc2-local-authentication",
  "openssl-sys",
+ "pbkdf2",
  "portable-pty",
  "rand 0.10.5",
  "redis",
  "regex",
  "reqwest 0.13.5",
+ "rsa",
  "russh",
  "rustls",
  "ruzstd",

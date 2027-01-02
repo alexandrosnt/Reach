@@ -61,6 +61,14 @@ base64 = "0.23"
 chacha20poly1305 = { version = "0.11", features = ["zeroize"] }
 hkdf = "0.13"
 x25519-dalek = { version = "3", features = ["static_secrets"] }
+# The built-in Bitwarden client (src/pwmanager/bitwarden_crypto.rs): AES-256-CBC
+# with HMAC-SHA256, the PBKDF2 master key, and RSA-OAEP for organization keys.
+# All were in Cargo.lock already, pulled in by other crates.
+aes = "0.9"
+cbc = { version = "0.2", features = ["zeroize"] }
+hmac = { version = "0.13", features = ["zeroize"] }
+pbkdf2 = "0.13"
+rsa = "0.10"
 secrecy = { version = "0.10", features = ["serde"] }
 
 # Vault storage

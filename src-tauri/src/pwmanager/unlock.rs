@@ -211,10 +211,14 @@ impl PromptError {
     /// The user-facing error, named after the manager.
     pub fn message(self, provider: ProviderId) -> String {
         let name = provider.display_name();
+        let secret = match provider.secret_kind() {
+            "master_password" => "master password",
+            _ => "passphrase",
+        };
         match self {
             PromptError::Cancelled => format!("{name}: cancelled"),
-            PromptError::TimedOut => format!("{name}: passphrase not entered"),
-            PromptError::NoWindow => format!("{name}: the passphrase is needed, but there is no window to ask in"),
+            PromptError::TimedOut => format!("{name}: {secret} not entered"),
+            PromptError::NoWindow => format!("{name}: the {secret} is needed, but there is no window to ask in"),
         }
     }
 }
