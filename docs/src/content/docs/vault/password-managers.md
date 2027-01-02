@@ -8,7 +8,7 @@ If your team already keeps its server passwords in a password manager, a session
 Reach can read from two password managers:
 
 - **[Passbolt](https://www.passbolt.com/)**, through Passbolt's own command-line client, **go-passbolt-cli**.
-- **[Bitwarden](https://bitwarden.com/)** and **[Vaultwarden](https://github.com/dani-garcia/vaultwarden)**, through the official Bitwarden command-line client, **`bw`**. See [Bitwarden and Vaultwarden](#bitwarden-and-vaultwarden) below.
+- **[Bitwarden](https://bitwarden.com/)** and **[Vaultwarden](https://github.com/dani-garcia/vaultwarden)**, through Reach's built-in client or through the official Bitwarden command-line client, **`bw`**. See [Bitwarden and Vaultwarden](#bitwarden-and-vaultwarden) below.
 
 Most of this page describes Passbolt. The parts about how a session uses an entry, references you did not pick, and several devices apply to both.
 
@@ -88,12 +88,27 @@ The reference to the entry is stored with the session and syncs with it. Reach v
 
 ## Bitwarden and Vaultwarden
 
-Vaultwarden is a server that uses the Bitwarden API, so one provider covers both. Only the server URL is different.
+Vaultwarden is a server that uses the Bitwarden API, so each provider covers both. Only the server URL is different.
+
+Settings → Password managers has two Bitwarden cards. Both use your personal API key and your master password. Set up one of them:
+
+| | **Bitwarden / Vaultwarden** | **Bitwarden / Vaultwarden (CLI)** |
+|---|---|---|
+| How | Reach's built-in client talks to the server and opens the vault itself. | Reach runs the official `bw` program. |
+| Install | Nothing. | The Bitwarden CLI. |
+| Platforms | Desktop and Android. | Desktop only. |
+| Time for one fetch | About a second. | A few seconds. |
+| On disk | Nothing. | A `bw` data folder for each account. |
+| Private certificate authority | Works, if it is installed in the operating system (not on Android). | Does not work. |
+
+The built-in client is the simpler choice. The CLI card is for teams that want Bitwarden's own program to open the vault.
+
+The two cards are separate providers. A session that points at an entry through one card does not use the other card.
 
 ### What you need
 
 - A Bitwarden account (cloud or self-hosted) or a Vaultwarden server.
-- The **Bitwarden CLI (`bw`)** on the computer that runs Reach:
+- For the CLI card only, the **Bitwarden CLI (`bw`)** on the computer that runs Reach:
   - **Windows:** the standalone `bw.exe` from the [download page](https://bitwarden.com/download/#downloads-command-line-interface). Reach does not run the npm package, because on Windows it installs `bw.cmd`, a script.
   - **macOS:** `brew install bitwarden-cli`, or the standalone download.
   - **Linux:** the standalone download, or `snap install bw`.
@@ -103,7 +118,7 @@ Vaultwarden is a server that uses the Bitwarden API, so one provider covers both
 ### Setting it up
 
 1. Open Settings → Password managers and switch **Password managers** on.
-2. In the **Bitwarden / Vaultwarden (CLI)** card, make sure that Reach found `bw` and its version. If it did not, install it or enter the path to `bw` / `bw.exe`. The same rules apply as for the Passbolt CLI: the path is kept on this device only, the file must be named `bw` or `bw.exe`, it must be on this computer, and other users must not be able to change it or its folder.
+2. Choose the **Bitwarden / Vaultwarden** card (built-in client) or the **Bitwarden / Vaultwarden (CLI)** card. For the CLI card, make sure that Reach found `bw` and its version. If it did not, install it or enter the path to `bw` / `bw.exe`. The same rules apply as for the Passbolt CLI: the path is kept on this device only, the file must be named `bw` or `bw.exe`, it must be on this computer, and other users must not be able to change it or its folder.
 3. Enter the **server URL**:
    - Bitwarden cloud, US: `https://vault.bitwarden.com`
    - Bitwarden cloud, EU: `https://vault.bitwarden.eu`
@@ -113,6 +128,15 @@ Vaultwarden is a server that uses the Bitwarden API, so one provider covers both
 6. Press **Test connection**. Reach signs in, lists your items and tells you how many it can see.
 
 In the session editor, the key button of a password field now offers both providers. The picker lists your **login items that have a password**, with their name, username and first URL. Secure notes, cards, identities and items in the trash are not listed.
+
+### How the built-in client works
+
+- **Two or three HTTPS requests for each fetch.** Reach signs in with the API key. Then it downloads the encrypted vault (for the picker), or the account's keys and the one item (for a connect). A sign-in with the API key needs no second factor and sends no new-device email.
+- **The vault is opened in Reach.** Reach makes the master key from the master password, with the key derivation (PBKDF2 or Argon2id) that the server gives for the account. With it, Reach opens the account key, then the organization keys and the item keys. The master password and these keys never go to the server. Only the API key and the access token from the sign-in go to it.
+- **Only checked data.** Each encrypted value has a MAC (a check value). Reach checks it before it decrypts the value, and refuses a value without a MAC. A server cannot make Reach use changed data. Reach also refuses key derivation settings that would take minutes, or more than 1 GiB of memory.
+- **Nothing is kept.** The access token, the keys and the decrypted values are in memory for one fetch only, and Reach wipes them after it. Nothing is written to disk. A password changed in Bitwarden is used at the next connect.
+- **HTTPS only, no redirects.** Reach checks the server's certificate with the operating system's certificate check. It does not follow redirects, so the access token goes only to the server that you entered.
+- **Bitwarden cloud.** For `vault.bitwarden.com` and `vault.bitwarden.eu`, Reach uses Bitwarden's `identity.` and `api.` servers. For another server, it uses `/identity` and `/api` under the server URL.
 
 ### How Reach runs `bw`
 
@@ -125,7 +149,8 @@ In the session editor, the key button of a password field now offers both provid
 
 ### Limits
 
-- The server's TLS certificate must come from a public certificate authority (for example Let's Encrypt). `bw` has its own list of trusted authorities, and Reach does not pass `NODE_EXTRA_CA_CERTS` to it, so a private certificate authority does not work yet.
+- The built-in client works with a private certificate authority that is installed in the operating system. On Android, the server's certificate must come from a public certificate authority.
+- For the CLI card, the server's TLS certificate must come from a public certificate authority (for example Let's Encrypt). `bw` has its own list of trusted authorities, and Reach does not pass `NODE_EXTRA_CA_CERTS` to it, so a private certificate authority does not work yet.
 - The `bw` data folder holds the API login tokens and the encrypted vault. Without the master password, nobody can read the passwords in it. Whoever can read the folder can still use the tokens to download the encrypted vault.
 - `bw` from snap can refuse to use a data folder outside its own area. If Test connection fails with a file error, use the standalone download.
 
@@ -143,3 +168,7 @@ In the session editor, the key button of a password field now offers both provid
 | *Bitwarden (CLI): the master password was not accepted* | Enter the master password again. With *Ask when needed*, Reach asks again by itself, up to three times. |
 | *Bitwarden (CLI): the API key … was not accepted* | Copy the client_id and client_secret again from the web vault (*Settings → Security → Keys → View API key*). |
 | *Bitwarden (CLI): the server's TLS certificate is not trusted* | The server uses a private certificate authority. See *Limits* above. |
+| *Bitwarden: the master password is wrong* | Enter the master password again. With *Ask when needed*, Reach asks again by itself, up to three times. |
+| *Bitwarden: the API key (client_id or client_secret) is wrong* | Copy the client_id and client_secret again from the web vault (*Settings → Security → Keys → View API key*). |
+| *Bitwarden: the server refused too many requests* | The server limits sign-ins (Vaultwarden: 10, then 1 each minute by default). Wait a minute and try again. |
+| *Bitwarden: the server could not be reached* | Check the server URL and the network. The built-in client uses HTTPS only. |

@@ -68,6 +68,12 @@ impl CacheKey {
                 c.client_id.trim().hash(&mut h);
                 loaded.bitwarden_cli_secrets.client_secret.as_ref().map(|k| k.as_bytes()).hash(&mut h);
             }
+            ProviderId::Bitwarden => {
+                let c = &loaded.config.bitwarden;
+                c.server_url.trim().hash(&mut h);
+                c.client_id.trim().hash(&mut h);
+                loaded.bitwarden_secrets.client_secret.as_ref().map(|k| k.as_bytes()).hash(&mut h);
+            }
         }
         Self { provider, account: h.finish() }
     }

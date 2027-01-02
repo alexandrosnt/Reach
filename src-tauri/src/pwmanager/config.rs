@@ -2,7 +2,8 @@
 //!
 //! The non-secret part is one JSON value in the `__settings__` vault under
 //! [`CONFIG_KEY`]. Each secret (the Passbolt private key, its passphrase, a
-//! TOTP seed, the Bitwarden API key's client_secret and master password) is
+//! TOTP seed, each Bitwarden provider's API key client_secret and master
+//! password) is
 //! a separate entry in the same vault, encrypted like every
 //! other setting, so the configuration can be read and shown without
 //! touching them. No IPC command returns a secret: the view says only
@@ -45,6 +46,9 @@ pub const PASSBOLT_TOTP_SECRET: &str = "pwmanager.passbolt.totp_secret";
 /// The settings-vault keys of the Bitwarden CLI secrets.
 pub const BITWARDEN_CLI_CLIENT_SECRET: &str = "pwmanager.bitwarden_cli.client_secret";
 pub const BITWARDEN_CLI_MASTER_PASSWORD: &str = "pwmanager.bitwarden_cli.master_password";
+/// The settings-vault keys of the built-in Bitwarden client's secrets.
+pub const BITWARDEN_CLIENT_SECRET: &str = "pwmanager.bitwarden.client_secret";
+pub const BITWARDEN_MASTER_PASSWORD: &str = "pwmanager.bitwarden.master_password";
 
 /// Settings keys only this module may read or write. The generic settings
 /// commands refuse them, so a secret cannot be read back through those.
@@ -196,12 +200,13 @@ impl PassboltConfig {
     }
 }
 
-/// The Bitwarden CLI settings that are not secret.
+/// The Bitwarden settings that are not secret. The `bw` CLI provider and
+/// the built-in client each have one.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
-pub struct BitwardenCliConfig {
+pub struct BitwardenConfig {
     /// The `bw` binary. Empty: found on PATH. Kept on this device only, like
-    /// the Passbolt CLI path.
+    /// the Passbolt CLI path. Always empty for the built-in client.
     #[serde(skip)]
     pub cli_path: Option<String>,
     /// The Bitwarden or Vaultwarden server, e.g. `https://vault.bitwarden.com`.
@@ -216,7 +221,7 @@ pub struct BitwardenCliConfig {
     pub password_remember_secs: u32,
 }
 
-impl Default for BitwardenCliConfig {
+impl Default for BitwardenConfig {
     fn default() -> Self {
         Self {
             cli_path: None,
@@ -229,7 +234,7 @@ impl Default for BitwardenCliConfig {
     }
 }
 
-impl BitwardenCliConfig {
+impl BitwardenConfig {
     /// The timeout of one `bw` run, inside the range Settings allows.
     pub fn timeout_secs(&self) -> u32 {
         clamp_timeout(self.timeout_secs)
@@ -252,7 +257,8 @@ impl BitwardenCliConfig {
 pub struct PasswordManagersConfig {
     pub enabled: bool,
     pub passbolt: PassboltConfig,
-    pub bitwarden_cli: BitwardenCliConfig,
+    pub bitwarden_cli: BitwardenConfig,
+    pub bitwarden: BitwardenConfig,
 }
 
 /// The Passbolt secrets, read from the vault for one call and wiped when
@@ -274,17 +280,17 @@ impl fmt::Debug for PassboltSecrets {
     }
 }
 
-/// The Bitwarden CLI secrets, read from the vault for one call and wiped
-/// when dropped. Its `Debug` says only which are present.
+/// The secrets of one Bitwarden provider, read from the vault for one call
+/// and wiped when dropped. Its `Debug` says only which are present.
 #[derive(Clone, Default)]
-pub struct BitwardenCliSecrets {
+pub struct BitwardenSecrets {
     pub client_secret: Option<Zeroizing<String>>,
     pub master_password: Option<Zeroizing<String>>,
 }
 
-impl fmt::Debug for BitwardenCliSecrets {
+impl fmt::Debug for BitwardenSecrets {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("BitwardenCliSecrets")
+        f.debug_struct("BitwardenSecrets")
             .field("has_client_secret", &self.client_secret.is_some())
             .field("has_master_password", &self.master_password.is_some())
             .finish()
@@ -296,7 +302,8 @@ impl fmt::Debug for BitwardenCliSecrets {
 pub struct Loaded {
     pub config: PasswordManagersConfig,
     pub passbolt_secrets: PassboltSecrets,
-    pub bitwarden_cli_secrets: BitwardenCliSecrets,
+    pub bitwarden_cli_secrets: BitwardenSecrets,
+    pub bitwarden_secrets: BitwardenSecrets,
 }
 
 /// What `pwmanager_get_config` and `pwmanager_save_config` return. No
@@ -305,11 +312,12 @@ pub struct Loaded {
 pub struct PasswordManagersView {
     pub enabled: bool,
     pub passbolt: PassboltView,
-    pub bitwarden_cli: BitwardenCliView,
+    pub bitwarden_cli: BitwardenView,
+    pub bitwarden: BitwardenView,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-pub struct BitwardenCliView {
+pub struct BitwardenView {
     pub cli_path: Option<String>,
     pub server_url: String,
     pub client_id: String,
@@ -359,20 +367,24 @@ impl From<&Loaded> for PasswordManagersView {
                 passphrase_remember_secs: p.remember_secs(),
                 passphrase_cached: false,
             },
-            bitwarden_cli: {
-                let b = &l.config.bitwarden_cli;
-                BitwardenCliView {
-                    cli_path: b.cli_path.clone(),
-                    server_url: b.server_url.clone(),
-                    client_id: b.client_id.clone(),
-                    timeout_secs: b.timeout_secs(),
-                    has_client_secret: l.bitwarden_cli_secrets.client_secret.is_some(),
-                    has_master_password: l.bitwarden_cli_secrets.master_password.is_some(),
-                    password_mode: b.password_mode,
-                    password_remember_secs: b.remember_secs(),
-                    password_cached: false,
-                }
-            },
+            bitwarden_cli: BitwardenView::new(&l.config.bitwarden_cli, &l.bitwarden_cli_secrets),
+            bitwarden: BitwardenView::new(&l.config.bitwarden, &l.bitwarden_secrets),
+        }
+    }
+}
+
+impl BitwardenView {
+    fn new(b: &BitwardenConfig, secrets: &BitwardenSecrets) -> Self {
+        Self {
+            cli_path: b.cli_path.clone(),
+            server_url: b.server_url.clone(),
+            client_id: b.client_id.clone(),
+            timeout_secs: b.timeout_secs(),
+            has_client_secret: secrets.client_secret.is_some(),
+            has_master_password: secrets.master_password.is_some(),
+            password_mode: b.password_mode,
+            password_remember_secs: b.remember_secs(),
+            password_cached: false,
         }
     }
 }
@@ -384,14 +396,16 @@ pub struct PasswordManagersConfigInput {
     #[zeroize(skip)]
     pub enabled: bool,
     pub passbolt: PassboltConfigInput,
-    /// Settings always sends it. Left out, the Bitwarden CLI settings are
-    /// saved as the defaults (its stored secrets are kept).
+    /// Settings always sends both. One left out is saved as the defaults
+    /// (its stored secrets are kept).
     #[serde(default)]
-    pub bitwarden_cli: BitwardenCliConfigInput,
+    pub bitwarden_cli: BitwardenConfigInput,
+    #[serde(default)]
+    pub bitwarden: BitwardenConfigInput,
 }
 
 #[derive(Deserialize, Default, Zeroize, ZeroizeOnDrop)]
-pub struct BitwardenCliConfigInput {
+pub struct BitwardenConfigInput {
     #[serde(default)]
     pub cli_path: Option<String>,
     #[serde(default)]
@@ -497,8 +511,15 @@ pub struct ValidatedSave {
     pub private_key: SecretChange,
     pub passphrase: SecretChange,
     pub totp_secret: SecretChange,
-    pub bitwarden_client_secret: SecretChange,
-    pub bitwarden_master_password: SecretChange,
+    pub bitwarden_cli: BitwardenSave,
+    pub bitwarden: BitwardenSave,
+}
+
+/// What a save does to one Bitwarden provider's secrets.
+#[derive(Debug)]
+pub struct BitwardenSave {
+    pub client_secret: SecretChange,
+    pub master_password: SecretChange,
 }
 
 pub fn clamp_timeout(secs: u32) -> u32 {
@@ -723,38 +744,10 @@ pub fn validate_input_with(
     let changed = |new: Option<&str>, old: Option<&str>| {
         new.map(str::trim).filter(|s| !s.is_empty()) != old.map(str::trim).filter(|s| !s.is_empty())
     };
-    let b = &mut input.bitwarden_cli;
-    let check_bw_file = input.enabled && changed(b.cli_path.as_deref(), current.bitwarden_cli_path.as_deref());
-    let bitwarden_cli = BitwardenCliConfig {
-        cli_path: validate_cli_path_for(&super::bitwarden_cli::SPEC, b.cli_path.as_deref(), check_bw_file)?,
-        server_url: validate_https_url(&b.server_url, "https://vault.bitwarden.com").map_err(|e| e.replace("server address", "server URL"))?,
-        client_id: validate_client_id(&b.client_id)?,
-        timeout_secs: clamp_timeout(b.timeout_secs.unwrap_or(DEFAULT_TIMEOUT_SECS)),
-        password_mode: b.password_mode,
-        password_remember_secs: clamp_remember(b.password_remember_secs.unwrap_or(DEFAULT_REMEMBER_SECS)),
-    };
-    let bitwarden_client_secret = if b.clear_client_secret {
-        SecretChange::Clear
-    } else if let Some(secret) = b.client_secret.take().map(Zeroizing::new).filter(|s| !s.trim().is_empty()) {
-        SecretChange::Set(validate_client_secret(&secret)?)
-    } else {
-        SecretChange::Keep
-    };
-    let bitwarden_master_password = if b.password_mode == PassphraseMode::Ask {
-        // Asked for: a password sent along anyway is not kept, and a stored
-        // one goes. The two never coexist.
-        if let Some(mut sent) = b.master_password.take() {
-            sent.zeroize();
-        }
-        SecretChange::Clear
-    } else if b.clear_master_password {
-        SecretChange::Clear
-    } else if let Some(pass) = b.master_password.take().map(Zeroizing::new).filter(|s| !s.is_empty()) {
-        validate_passphrase(&pass).map_err(|e| e.replace("passphrase", "master password"))?;
-        SecretChange::Set(pass)
-    } else {
-        SecretChange::Keep
-    };
+    let check_bw_file = input.enabled && changed(input.bitwarden_cli.cli_path.as_deref(), current.bitwarden_cli_path.as_deref());
+    let (bitwarden_cli, bitwarden_cli_save) =
+        validate_bitwarden(&mut input.bitwarden_cli, Some((&super::bitwarden_cli::SPEC, check_bw_file)))?;
+    let (bitwarden, bitwarden_save) = validate_bitwarden(&mut input.bitwarden, None)?;
 
     let p = &mut input.passbolt;
     let check_cli_file = input.enabled && changed(p.cli_path.as_deref(), current.passbolt_cli_path.as_deref());
@@ -770,6 +763,7 @@ pub fn validate_input_with(
             passphrase_remember_secs: clamp_remember(p.passphrase_remember_secs.unwrap_or(DEFAULT_REMEMBER_SECS)),
         },
         bitwarden_cli,
+        bitwarden,
     };
 
     let private_key = if p.clear_private_key {
@@ -813,7 +807,58 @@ pub fn validate_input_with(
         SecretChange::Keep
     };
 
-    Ok(ValidatedSave { config, private_key, passphrase, totp_secret, bitwarden_client_secret, bitwarden_master_password })
+    Ok(ValidatedSave {
+        config,
+        private_key,
+        passphrase,
+        totp_secret,
+        bitwarden_cli: bitwarden_cli_save,
+        bitwarden: bitwarden_save,
+    })
+}
+
+/// Check one Bitwarden provider's settings. `cli` is the CLI to check the
+/// path against, and whether to look at the file, for the `bw` provider;
+/// `None` for the built-in client, which has no CLI path.
+fn validate_bitwarden(
+    b: &mut BitwardenConfigInput,
+    cli: Option<(&super::cli::CliSpec, bool)>,
+) -> Result<(BitwardenConfig, BitwardenSave), String> {
+    let cli_path = match cli {
+        Some((spec, check_file)) => validate_cli_path_for(spec, b.cli_path.as_deref(), check_file)?,
+        None => None,
+    };
+    let config = BitwardenConfig {
+        cli_path,
+        server_url: validate_https_url(&b.server_url, "https://vault.bitwarden.com").map_err(|e| e.replace("server address", "server URL"))?,
+        client_id: validate_client_id(&b.client_id)?,
+        timeout_secs: clamp_timeout(b.timeout_secs.unwrap_or(DEFAULT_TIMEOUT_SECS)),
+        password_mode: b.password_mode,
+        password_remember_secs: clamp_remember(b.password_remember_secs.unwrap_or(DEFAULT_REMEMBER_SECS)),
+    };
+    let client_secret = if b.clear_client_secret {
+        SecretChange::Clear
+    } else if let Some(secret) = b.client_secret.take().map(Zeroizing::new).filter(|s| !s.trim().is_empty()) {
+        SecretChange::Set(validate_client_secret(&secret)?)
+    } else {
+        SecretChange::Keep
+    };
+    let master_password = if b.password_mode == PassphraseMode::Ask {
+        // Asked for: a password sent along anyway is not kept, and a stored
+        // one goes. The two never coexist.
+        if let Some(mut sent) = b.master_password.take() {
+            sent.zeroize();
+        }
+        SecretChange::Clear
+    } else if b.clear_master_password {
+        SecretChange::Clear
+    } else if let Some(pass) = b.master_password.take().map(Zeroizing::new).filter(|s| !s.is_empty()) {
+        validate_passphrase(&pass).map_err(|e| e.replace("passphrase", "master password"))?;
+        SecretChange::Set(pass)
+    } else {
+        SecretChange::Keep
+    };
+    Ok((config, BitwardenSave { client_secret, master_password }))
 }
 
 // ---------------------------------------------------------------------------
@@ -895,11 +940,15 @@ pub async fn load(state: &AppState) -> Result<Loaded, String> {
         totp_secret: secret(read_setting_by_key(&manager, PASSBOLT_TOTP_SECRET).await),
     };
     config.passbolt.settle_passphrase_mode(passbolt_secrets.passphrase.is_some());
-    let bitwarden_cli_secrets = BitwardenCliSecrets {
+    let bitwarden_cli_secrets = BitwardenSecrets {
         client_secret: secret(read_setting_by_key(&manager, BITWARDEN_CLI_CLIENT_SECRET).await),
         master_password: secret(read_setting_by_key(&manager, BITWARDEN_CLI_MASTER_PASSWORD).await),
     };
-    Ok(Loaded { config, passbolt_secrets, bitwarden_cli_secrets })
+    let bitwarden_secrets = BitwardenSecrets {
+        client_secret: secret(read_setting_by_key(&manager, BITWARDEN_CLIENT_SECRET).await),
+        master_password: secret(read_setting_by_key(&manager, BITWARDEN_MASTER_PASSWORD).await),
+    };
+    Ok(Loaded { config, passbolt_secrets, bitwarden_cli_secrets, bitwarden_secrets })
 }
 
 /// The stored configuration JSON. Unreadable means "as shipped": off.
@@ -910,6 +959,9 @@ pub fn parse_config(raw: &str) -> Option<PasswordManagersConfig> {
             c.passbolt.passphrase_remember_secs = clamp_remember(c.passbolt.passphrase_remember_secs);
             c.bitwarden_cli.timeout_secs = clamp_timeout(c.bitwarden_cli.timeout_secs);
             c.bitwarden_cli.password_remember_secs = clamp_remember(c.bitwarden_cli.password_remember_secs);
+            c.bitwarden.cli_path = None;
+            c.bitwarden.timeout_secs = clamp_timeout(c.bitwarden.timeout_secs);
+            c.bitwarden.password_remember_secs = clamp_remember(c.bitwarden.password_remember_secs);
             Some(c)
         }
         Err(e) => {
@@ -948,11 +1000,11 @@ async fn stored_passphrase_mode(manager: &crate::vault::VaultManager) -> Passphr
 /// Whether a save can change which Bitwarden account the `bw` data folders
 /// are logged in to: then they are removed (see
 /// `super::bitwarden_cli::reset_logins`).
-pub fn changes_bitwarden_account(stored: &BitwardenCliConfig, save: &ValidatedSave) -> bool {
+pub fn changes_bitwarden_account(stored: &BitwardenConfig, save: &ValidatedSave) -> bool {
     let new = &save.config.bitwarden_cli;
     stored.server_url.trim() != new.server_url.trim()
         || stored.client_id.trim() != new.client_id.trim()
-        || !matches!(save.bitwarden_client_secret, SecretChange::Keep)
+        || !matches!(save.bitwarden_cli.client_secret, SecretChange::Keep)
 }
 
 /// Store a checked save. Returns whether the Bitwarden account may have
@@ -977,11 +1029,16 @@ pub async fn save(state: &AppState, save: &ValidatedSave) -> Result<bool, String
     apply_secret(&mut manager, PASSBOLT_PRIVATE_KEY, &save.private_key).await?;
     apply_secret(&mut manager, PASSBOLT_PASSPHRASE, passphrase_effect(&save.passphrase, stored_mode)).await?;
     apply_secret(&mut manager, PASSBOLT_TOTP_SECRET, &save.totp_secret).await?;
-    apply_secret(&mut manager, BITWARDEN_CLI_CLIENT_SECRET, &save.bitwarden_client_secret).await?;
-    // "Ask when needed" clears it on every save: delete only what is there.
-    let has_master_password = read_setting_by_key(&manager, BITWARDEN_CLI_MASTER_PASSWORD).await.map(Zeroizing::new).is_some();
-    if has_master_password || !matches!(save.bitwarden_master_password, SecretChange::Clear) {
-        apply_secret(&mut manager, BITWARDEN_CLI_MASTER_PASSWORD, &save.bitwarden_master_password).await?;
+    for (secrets, client_key, password_key) in [
+        (&save.bitwarden_cli, BITWARDEN_CLI_CLIENT_SECRET, BITWARDEN_CLI_MASTER_PASSWORD),
+        (&save.bitwarden, BITWARDEN_CLIENT_SECRET, BITWARDEN_MASTER_PASSWORD),
+    ] {
+        apply_secret(&mut manager, client_key, &secrets.client_secret).await?;
+        // "Ask when needed" clears it on every save: delete only what is there.
+        let has_master_password = read_setting_by_key(&manager, password_key).await.map(Zeroizing::new).is_some();
+        if has_master_password || !matches!(secrets.master_password, SecretChange::Clear) {
+            apply_secret(&mut manager, password_key, &secrets.master_password).await?;
+        }
     }
     write_setting_by_key(&mut manager, CONFIG_KEY, &json).await?;
     drop(manager);
@@ -1003,9 +1060,9 @@ pub async fn save(state: &AppState, save: &ValidatedSave) -> Result<bool, String
         save.config.passbolt.remember_secs()
     );
     tracing::info!(
-        "pwmanager: saved Bitwarden CLI configuration password={:?} remember={}s",
+        "pwmanager: saved Bitwarden configuration cli_password={:?} password={:?}",
         save.config.bitwarden_cli.password_mode,
-        save.config.bitwarden_cli.remember_secs()
+        save.config.bitwarden.password_mode,
     );
     Ok(bitwarden_account_changed)
 }

@@ -1,18 +1,22 @@
 <script lang="ts">
 	/**
-	 * Settings → Password managers → Bitwarden / Vaultwarden (CLI).
+	 * Settings → Password managers → Bitwarden / Vaultwarden, one card for
+	 * each of the two providers:
 	 *
-	 * Reach runs the official Bitwarden CLI (`bw`) with the personal API key
-	 * and the master password. Vaultwarden has the same API, so only the
-	 * server URL is different.
+	 * - `bitwarden`: Reach's own client of the Bitwarden server API.
+	 * - `bitwarden_cli`: Reach runs the official Bitwarden CLI (`bw`).
+	 *
+	 * Both log in with the personal API key and open the vault with the
+	 * master password. Vaultwarden has the same API, so only the server URL
+	 * is different. The CLI card also has the `bw` status and path.
 	 *
 	 * The client_secret and a stored master password are write-only: this
 	 * section shows whether one is saved, takes a new one, or removes it.
 	 * With "Ask when needed" the master password is asked for when a sign-in
 	 * needs it (PassphrasePrompt) and kept in memory only.
 	 *
-	 * The section has its own form and Save. A save sends the Passbolt
-	 * settings as they are stored, so it never changes them. The parent
+	 * The section has its own form and Save. A save sends the settings of
+	 * every other provider as they are stored, so it never changes them. The parent
 	 * mounts this section only while the vault is open.
 	 */
 	import { untrack } from 'svelte';
@@ -28,6 +32,7 @@
 		pwmanagerTest,
 		REMEMBER_CHOICES,
 		REMEMBER_DEFAULT,
+		type BitwardenProviderId,
 		type PassboltPassphraseMode,
 		type PasswordManagersConfigInput,
 		type PasswordManagersView,
@@ -39,15 +44,20 @@
 	import { isLocked } from '#lib/state/vault.svelte.js';
 
 	interface Props {
+		/** Which of the two Bitwarden providers this card sets up. */
+		provider: BitwardenProviderId;
 		view: PasswordManagersView;
 		enabled: boolean;
 		/** A save changed what is stored. */
 		onsaved: (view: PasswordManagersView) => void;
 	}
 
-	let { view, enabled, onsaved }: Props = $props();
+	let { provider, view, enabled, onsaved }: Props = $props();
 
-	const PROVIDER = 'bitwarden_cli';
+	// Fixed for the card's life: the parent mounts one card per provider.
+	const PROVIDER = untrack(() => provider);
+	const CLI = PROVIDER === 'bitwarden_cli';
+	const ID = `bw-${PROVIDER}`;
 	const DOWNLOAD_URL = 'https://bitwarden.com/download/#downloads-command-line-interface';
 	const SERVER_PRESETS = ['https://vault.bitwarden.com', 'https://vault.bitwarden.eu'];
 	const TIMEOUT_MIN = 10;
@@ -79,7 +89,7 @@
 	// not reset what is being edited here.
 	untrack(() => fill(view));
 
-	let bw = $derived(view.bitwarden_cli);
+	let bw = $derived(view[PROVIDER]);
 	let status = $derived(pwManagerProviders().find((p) => p.id === PROVIDER) ?? null);
 	let asking = $derived(passwordMode === 'ask');
 
@@ -107,7 +117,7 @@
 
 	let dirty = $derived(
 		pendingSecrets ||
-			(cliPath.trim() || null) !== (bw.cli_path?.trim() || null) ||
+			(CLI && (cliPath.trim() || null) !== (bw.cli_path?.trim() || null)) ||
 			serverUrl.trim() !== bw.server_url ||
 			clientId.trim() !== bw.client_id ||
 			timeoutSecs !== bw.timeout_secs ||
@@ -116,7 +126,7 @@
 	);
 
 	function fill(v: PasswordManagersView): void {
-		const b = v.bitwarden_cli;
+		const b = v[PROVIDER];
 		cliPath = b.cli_path ?? '';
 		serverUrl = b.server_url;
 		clientId = b.client_id;
@@ -143,7 +153,7 @@
 	async function refreshCached(): Promise<void> {
 		try {
 			const fresh = await pwmanagerGetConfig();
-			onsaved({ ...view, bitwarden_cli: { ...view.bitwarden_cli, password_cached: fresh.bitwarden_cli.password_cached } });
+			onsaved({ ...view, [PROVIDER]: { ...view[PROVIDER], password_cached: fresh[PROVIDER].password_cached } });
 		} catch {
 			// Shown as it was.
 		}
@@ -183,16 +193,16 @@
 
 	async function removeSecret(which: 'client_secret' | 'master_password'): Promise<void> {
 		const input = configInputFromView(view);
-		if (which === 'client_secret') input.bitwarden_cli.clear_client_secret = true;
-		else input.bitwarden_cli.clear_master_password = true;
+		if (which === 'client_secret') input[PROVIDER].clear_client_secret = true;
+		else input[PROVIDER].clear_master_password = true;
 		if (await send(input)) addToast(t('pwmanager.secret_removed'), 'success');
 	}
 
 	async function save(): Promise<boolean> {
 		if (formError) return false;
 		const input = configInputFromView(view);
-		input.bitwarden_cli = {
-			cli_path: cliPath.trim() || null,
+		input[PROVIDER] = {
+			cli_path: CLI ? cliPath.trim() || null : null,
 			server_url: serverUrl.trim(),
 			client_id: clientId.trim(),
 			timeout_secs: timeoutSecs,
@@ -245,46 +255,53 @@
 </script>
 
 <div class="section provider" class:dimmed={!enabled}>
-	<h3 class="section-title">{t('pwmanager.bw_title')}</h3>
+	<h3 class="section-title">{CLI ? t('pwmanager.bw_title') : t('pwmanager.bw_native_title')}</h3>
 
-	<div class="setting-row">
-		<div class="setting-info">
-			<span class="setting-label">{t('pwmanager.bw_cli')}</span>
-			{#if checking && !pwManagersLoaded()}
-				<span class="setting-description">{t('pwmanager.checking')}</span>
-			{:else if status?.available}
-				<span class="setting-description">
-					{status.version ? t('pwmanager.cli_found_version', { version: status.version }) : t('pwmanager.cli_found')}
-				</span>
-				{#if enabled && !status.configured}
-					<span class="setting-description warn">{t('pwmanager.not_configured')}</span>
+	{#if !CLI}
+		<p class="hint">{t('pwmanager.bw_native_intro')}</p>
+		{#if enabled && status && !status.configured}
+			<p class="hint warn">{t('pwmanager.not_configured')}</p>
+		{/if}
+	{:else}
+		<div class="setting-row">
+			<div class="setting-info">
+				<span class="setting-label">{t('pwmanager.bw_cli')}</span>
+				{#if checking && !pwManagersLoaded()}
+					<span class="setting-description">{t('pwmanager.checking')}</span>
+				{:else if status?.available}
+					<span class="setting-description">
+						{status.version ? t('pwmanager.cli_found_version', { version: status.version }) : t('pwmanager.cli_found')}
+					</span>
+					{#if enabled && !status.configured}
+						<span class="setting-description warn">{t('pwmanager.not_configured')}</span>
+					{/if}
+				{:else}
+					<span class="setting-description warn">{status?.detail || t('pwmanager.cli_missing')}</span>
 				{/if}
-			{:else}
-				<span class="setting-description warn">{status?.detail || t('pwmanager.cli_missing')}</span>
-			{/if}
-		</div>
-		<Button variant="secondary" size="sm" onclick={() => void checkStatus()} disabled={checking}>
-			{checking ? t('pwmanager.checking') : t('pwmanager.check_again')}
-		</Button>
-	</div>
-
-	{#if pwManagersLoaded() && !status?.available}
-		<div class="install">
-			<span class="setting-description">{t('pwmanager.bw_install_hint')}</span>
-			<code class="cmd">brew install bitwarden-cli</code>
-			<div>
-				<Button variant="ghost" size="sm" onclick={() => void openUrl(DOWNLOAD_URL)}>{t('pwmanager.bw_open_download')}</Button>
 			</div>
+			<Button variant="secondary" size="sm" onclick={() => void checkStatus()} disabled={checking}>
+				{checking ? t('pwmanager.checking') : t('pwmanager.check_again')}
+			</Button>
 		</div>
-	{/if}
 
-	<div class="field-row">
-		<div class="grow">
-			<Input label={t('pwmanager.cli_path')} bind:value={cliPath} placeholder="bw" disabled={busy} />
+		{#if pwManagersLoaded() && !status?.available}
+			<div class="install">
+				<span class="setting-description">{t('pwmanager.bw_install_hint')}</span>
+				<code class="cmd">brew install bitwarden-cli</code>
+				<div>
+					<Button variant="ghost" size="sm" onclick={() => void openUrl(DOWNLOAD_URL)}>{t('pwmanager.bw_open_download')}</Button>
+				</div>
+			</div>
+		{/if}
+
+		<div class="field-row">
+			<div class="grow">
+				<Input label={t('pwmanager.cli_path')} bind:value={cliPath} placeholder="bw" disabled={busy} />
+			</div>
+			<Button variant="secondary" size="sm" onclick={browseCli} disabled={busy}>{t('pwmanager.browse')}</Button>
 		</div>
-		<Button variant="secondary" size="sm" onclick={browseCli} disabled={busy}>{t('pwmanager.browse')}</Button>
-	</div>
-	<p class="hint">{t('pwmanager.bw_cli_path_hint')}</p>
+		<p class="hint">{t('pwmanager.bw_cli_path_hint')}</p>
+	{/if}
 
 	<div>
 		<Input label={t('pwmanager.bw_server')} bind:value={serverUrl} placeholder="https://vault.bitwarden.com" disabled={busy} />
@@ -335,7 +352,13 @@
 				{t('pwmanager.passphrase_mode_stored')}
 			</button>
 		</div>
-		<p class="hint">{asking ? t('pwmanager.bw_password_mode_ask_desc') : t('pwmanager.bw_password_mode_stored_desc')}</p>
+		<p class="hint">
+			{asking
+				? CLI
+					? t('pwmanager.bw_password_mode_ask_desc')
+					: t('pwmanager.bw_native_password_mode_ask_desc')
+				: t('pwmanager.bw_password_mode_stored_desc')}
+		</p>
 		{#if asking && bw.has_master_password}
 			<p class="hint warn" role="note">{t('pwmanager.bw_password_mode_ask_removes')}</p>
 		{/if}
@@ -343,9 +366,9 @@
 
 	{#if asking}
 		<div class="secret">
-			<label class="secret-label" for="bw-remember">{t('pwmanager.remember')}</label>
+			<label class="secret-label" for="{ID}-remember">{t('pwmanager.remember')}</label>
 			<div class="field-row">
-				<select id="bw-remember" class="select" bind:value={rememberSecs} disabled={busy}>
+				<select id="{ID}-remember" class="select" bind:value={rememberSecs} disabled={busy}>
 					{#each rememberOptions as secs (secs)}
 						<option value={secs}>{rememberLabel(secs)}</option>
 					{/each}
@@ -407,7 +430,7 @@
 		</Button>
 	</div>
 
-	<p class="note">{t('pwmanager.bw_note')}</p>
+	<p class="note">{CLI ? t('pwmanager.bw_note') : t('pwmanager.bw_native_note')}</p>
 </div>
 
 <style>

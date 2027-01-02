@@ -18,8 +18,10 @@
 //! [`passbolt`]). The second is Bitwarden (and Vaultwarden, which has the
 //! same API), driven through the official `bw` client (see
 //! [`bitwarden_cli`]). The rules both CLIs are run under are in [`cli`].
-//! Desktop only: on Android and iOS there is no CLI to run, and each
-//! provider says so in its status.
+//! The CLI providers are desktop only: on Android and iOS there is no CLI to
+//! run, and each says so in its status. The third is Bitwarden again,
+//! through Reach's own client of its server API (see [`bitwarden`] and
+//! [`bitwarden_crypto`]): no CLI, so it also works on mobile.
 //!
 //! The manager's own login may need a passphrase the user chose not to
 //! store. Then it is asked for in the window when a call needs it, and kept
@@ -28,7 +30,9 @@
 //! that can ask runs inside an operation ([`with_prompt`]), which carries the
 //! window to ask in and what to say the passphrase is for.
 
+pub mod bitwarden;
 pub mod bitwarden_cli;
+pub mod bitwarden_crypto;
 mod cache;
 pub mod cli;
 pub mod config;
@@ -63,7 +67,7 @@ use config::PasswordManagersConfig;
 /// read and never taken from what is sent in.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SecretRef {
-    /// Which manager: `"passbolt"` or `"bitwarden_cli"`.
+    /// Which manager: `"passbolt"`, `"bitwarden_cli"` or `"bitwarden"`.
     pub provider: String,
     /// The manager's own id for the entry (Passbolt: the resource UUID).
     pub entry_id: String,
@@ -139,15 +143,17 @@ pub struct TestResult {
 pub enum ProviderId {
     Passbolt,
     BitwardenCli,
+    Bitwarden,
 }
 
 impl ProviderId {
-    pub const ALL: &'static [ProviderId] = &[ProviderId::Passbolt, ProviderId::BitwardenCli];
+    pub const ALL: &'static [ProviderId] = &[ProviderId::Passbolt, ProviderId::BitwardenCli, ProviderId::Bitwarden];
 
     pub fn as_str(self) -> &'static str {
         match self {
             ProviderId::Passbolt => "passbolt",
             ProviderId::BitwardenCli => "bitwarden_cli",
+            ProviderId::Bitwarden => "bitwarden",
         }
     }
 
@@ -155,6 +161,7 @@ impl ProviderId {
         match self {
             ProviderId::Passbolt => passbolt::NAME,
             ProviderId::BitwardenCli => bitwarden_cli::NAME,
+            ProviderId::Bitwarden => bitwarden::NAME,
         }
     }
 
@@ -164,7 +171,7 @@ impl ProviderId {
     pub fn secret_kind(self) -> &'static str {
         match self {
             ProviderId::Passbolt => "passphrase",
-            ProviderId::BitwardenCli => "master_password",
+            ProviderId::BitwardenCli | ProviderId::Bitwarden => "master_password",
         }
     }
 
@@ -172,6 +179,7 @@ impl ProviderId {
         match s {
             "passbolt" => Ok(ProviderId::Passbolt),
             "bitwarden_cli" => Ok(ProviderId::BitwardenCli),
+            "bitwarden" => Ok(ProviderId::Bitwarden),
             other => Err(format!("Unknown password manager '{}'", sanitize_display(other, 40))),
         }
     }
@@ -226,6 +234,7 @@ pub(crate) trait PasswordManager {
 pub(crate) enum Provider {
     Passbolt(passbolt::Passbolt),
     BitwardenCli(bitwarden_cli::BitwardenCli),
+    Bitwarden(bitwarden::Bitwarden),
 }
 
 impl Provider {
@@ -241,6 +250,11 @@ impl Provider {
                 loaded.bitwarden_cli_secrets,
                 loaded.config.enabled,
             )),
+            ProviderId::Bitwarden => Provider::Bitwarden(bitwarden::Bitwarden::new(
+                loaded.config.bitwarden,
+                loaded.bitwarden_secrets,
+                loaded.config.enabled,
+            )),
         }
     }
 
@@ -248,6 +262,7 @@ impl Provider {
         match self {
             Provider::Passbolt(p) => p.status().await,
             Provider::BitwardenCli(p) => p.status().await,
+            Provider::Bitwarden(p) => p.status().await,
         }
     }
 
@@ -255,6 +270,7 @@ impl Provider {
         match self {
             Provider::Passbolt(p) => p.passphrase_prompt(),
             Provider::BitwardenCli(p) => p.passphrase_prompt(),
+            Provider::Bitwarden(p) => p.passphrase_prompt(),
         }
     }
 
@@ -262,6 +278,7 @@ impl Provider {
         match self {
             Provider::Passbolt(p) => p.list(passphrase).await,
             Provider::BitwardenCli(p) => p.list(passphrase).await,
+            Provider::Bitwarden(p) => p.list(passphrase).await,
         }
     }
 
@@ -269,6 +286,7 @@ impl Provider {
         match self {
             Provider::Passbolt(p) => p.resolve(entry_id, passphrase).await,
             Provider::BitwardenCli(p) => p.resolve(entry_id, passphrase).await,
+            Provider::Bitwarden(p) => p.resolve(entry_id, passphrase).await,
         }
     }
 
@@ -276,6 +294,7 @@ impl Provider {
         match self {
             Provider::Passbolt(p) => p.server_host(),
             Provider::BitwardenCli(p) => p.server_host(),
+            Provider::Bitwarden(p) => p.server_host(),
         }
     }
 
@@ -343,6 +362,7 @@ pub fn passphrase_cached(loaded: &config::Loaded, id: ProviderId) -> bool {
     let asks = match id {
         ProviderId::Passbolt => loaded.config.passbolt.asks_passphrase(),
         ProviderId::BitwardenCli => loaded.config.bitwarden_cli.asks_password(),
+        ProviderId::Bitwarden => loaded.config.bitwarden.asks_password(),
     };
     asks && unlock::global().cache.holds(cache::CacheKey::new(id, loaded))
 }

@@ -13,7 +13,7 @@ import { invoke } from '@tauri-apps/api/core';
 
 /** A pointer to an entry in a password manager. Not secret. */
 export interface SecretRef {
-	/** Provider id, e.g. "passbolt" or "bitwarden_cli". */
+	/** Provider id: "passbolt", "bitwarden_cli" or "bitwarden". */
 	provider: string;
 	/** The provider's id for the entry (Passbolt: the resource UUID; Bitwarden: the item UUID). */
 	entry_id: string;
@@ -77,8 +77,12 @@ export interface PassboltView {
 	passphrase_cached: boolean;
 }
 
-export interface BitwardenCliView {
-	/** The `bw` binary; null = found on PATH. Stored on this device only. Must be named bw / bw.exe. */
+/** The two Bitwarden providers: Reach's own client, and the `bw` CLI. */
+export type BitwardenProviderId = 'bitwarden' | 'bitwarden_cli';
+
+/** The settings of one Bitwarden provider. */
+export interface BitwardenView {
+	/** CLI only: the `bw` binary; null = found on PATH. Stored on this device only. Must be named bw / bw.exe. Always null for the built-in client. */
 	cli_path: string | null;
 	/** The Bitwarden or Vaultwarden server, e.g. https://vault.bitwarden.com. */
 	server_url: string;
@@ -98,7 +102,8 @@ export interface BitwardenCliView {
 export interface PasswordManagersView {
 	enabled: boolean;
 	passbolt: PassboltView;
-	bitwarden_cli: BitwardenCliView;
+	bitwarden_cli: BitwardenView;
+	bitwarden: BitwardenView;
 }
 
 export interface PassboltConfigInput {
@@ -122,8 +127,8 @@ export interface PassboltConfigInput {
 	clear_totp_secret?: boolean;
 }
 
-export interface BitwardenCliConfigInput {
-	/** Saved on this device only; checked on disk when it changes and the feature is on. */
+export interface BitwardenConfigInput {
+	/** CLI only: saved on this device only; checked on disk when it changes and the feature is on. Ignored for the built-in client. */
 	cli_path: string | null;
 	server_url: string;
 	client_id: string;
@@ -141,8 +146,9 @@ export interface BitwardenCliConfigInput {
 export interface PasswordManagersConfigInput {
 	enabled: boolean;
 	passbolt: PassboltConfigInput;
-	/** Always send it: left out, the backend saves the Bitwarden settings as defaults. */
-	bitwarden_cli: BitwardenCliConfigInput;
+	/** Always send both: one left out is saved as the defaults. */
+	bitwarden_cli: BitwardenConfigInput;
+	bitwarden: BitwardenConfigInput;
 }
 
 export interface TestResult {
@@ -183,7 +189,14 @@ export function pwmanagerList(provider: string, query?: string | null, refresh?:
 /** The non-secret part of a view, as the input for a save that changes no secret. */
 export function configInputFromView(view: PasswordManagersView): PasswordManagersConfigInput {
 	const p = view.passbolt;
-	const b = view.bitwarden_cli;
+	const bw = (b: BitwardenView): BitwardenConfigInput => ({
+		cli_path: b.cli_path,
+		server_url: b.server_url,
+		client_id: b.client_id,
+		timeout_secs: b.timeout_secs,
+		password_mode: b.password_mode,
+		password_remember_secs: b.password_remember_secs,
+	});
 	return {
 		enabled: view.enabled,
 		passbolt: {
@@ -195,14 +208,8 @@ export function configInputFromView(view: PasswordManagersView): PasswordManager
 			passphrase_mode: p.passphrase_mode,
 			passphrase_remember_secs: p.passphrase_remember_secs,
 		},
-		bitwarden_cli: {
-			cli_path: b.cli_path,
-			server_url: b.server_url,
-			client_id: b.client_id,
-			timeout_secs: b.timeout_secs,
-			password_mode: b.password_mode,
-			password_remember_secs: b.password_remember_secs,
-		},
+		bitwarden_cli: bw(view.bitwarden_cli),
+		bitwarden: bw(view.bitwarden),
 	};
 }
 
@@ -217,9 +224,9 @@ export const PASSPHRASE_PROMPT_CLOSED_EVENT = 'pwmanager-passphrase-prompt-close
 
 export interface PassphrasePrompt {
 	promptId: string;
-	/** "passbolt" or "bitwarden_cli" */
+	/** "passbolt", "bitwarden_cli" or "bitwarden" */
 	provider: string;
-	/** "Passbolt" or "Bitwarden (CLI)" */
+	/** "Passbolt", "Bitwarden (CLI)" or "Bitwarden" */
 	providerName: string;
 	/** What the secret is called in the question. */
 	secretKind: 'passphrase' | 'master_password';

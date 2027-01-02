@@ -61,7 +61,7 @@ use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 use super::cli::{is_inherited_env, strip_control, truncate_chars, CliSpec};
-use super::config::{BitwardenCliConfig, BitwardenCliSecrets};
+use super::config::{BitwardenConfig, BitwardenSecrets};
 use super::unlock::Passphrase;
 use super::{sanitize_display, EntrySummary, Failure, PasswordManager, ProviderId, ProviderStatus};
 
@@ -249,7 +249,7 @@ pub struct RunSecrets<'a> {
 /// command, so tests can look at its arguments and environment.
 pub fn build_command_with_env(
     bin: &Path,
-    cfg: &BitwardenCliConfig,
+    cfg: &BitwardenConfig,
     data_dir: &Path,
     secrets: RunSecrets<'_>,
     op: &Op,
@@ -474,13 +474,13 @@ pub async fn reset_logins() {
 
 /// Bitwarden through `bw`, with the configuration and secrets for one call.
 pub(crate) struct BitwardenCli {
-    cfg: BitwardenCliConfig,
-    secrets: BitwardenCliSecrets,
+    cfg: BitwardenConfig,
+    secrets: BitwardenSecrets,
     enabled: bool,
 }
 
 impl BitwardenCli {
-    pub(crate) fn new(cfg: BitwardenCliConfig, secrets: BitwardenCliSecrets, enabled: bool) -> Self {
+    pub(crate) fn new(cfg: BitwardenConfig, secrets: BitwardenSecrets, enabled: bool) -> Self {
         Self { cfg, secrets, enabled }
     }
 

@@ -12,8 +12,8 @@ const CLIENT_SECRET: &str = "AbCdEfGhIjKlMnOpQrStUvWxYz0123";
 const MASTER: &str = "correct horse battery staple";
 const SESSION: &str = "c2Vzc2lvbi1rZXktZm9yLXRlc3Rz+/==";
 
-fn cfg(mode: PassphraseMode) -> BitwardenCliConfig {
-    BitwardenCliConfig {
+fn cfg(mode: PassphraseMode) -> BitwardenConfig {
+    BitwardenConfig {
         cli_path: None,
         server_url: "https://vault.example.com".into(),
         client_id: CLIENT_ID.into(),
@@ -56,7 +56,7 @@ fn secrets() -> RunSecrets<'static> {
 
 type Env = HashMap<String, Option<OsString>>;
 
-fn build_with(c: &BitwardenCliConfig, s: RunSecrets<'_>, op: &Op) -> Result<(Vec<String>, Env), String> {
+fn build_with(c: &BitwardenConfig, s: RunSecrets<'_>, op: &Op) -> Result<(Vec<String>, Env), String> {
     let cmd = build_command_with_env(Path::new("/usr/bin/bw"), c, data_dir(), s, op, parent_env())?;
     let std = cmd.as_std();
     let args = std.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
@@ -269,15 +269,15 @@ fn the_cli_must_be_named_bw() {
 
 #[test]
 fn it_counts_as_configured_only_with_everything_a_login_needs() {
-    let full = BitwardenCliSecrets {
+    let full = BitwardenSecrets {
         client_secret: Some(Zeroizing::new(CLIENT_SECRET.into())),
         master_password: Some(Zeroizing::new(MASTER.into())),
     };
     assert!(BitwardenCli::new(cfg(PassphraseMode::Stored), full.clone(), true).configured());
-    let no_password = BitwardenCliSecrets { master_password: None, ..full.clone() };
+    let no_password = BitwardenSecrets { master_password: None, ..full.clone() };
     assert!(!BitwardenCli::new(cfg(PassphraseMode::Stored), no_password.clone(), true).configured());
     assert!(BitwardenCli::new(cfg(PassphraseMode::Ask), no_password, true).configured(), "asked when needed");
-    let no_secret = BitwardenCliSecrets { client_secret: None, ..full.clone() };
+    let no_secret = BitwardenSecrets { client_secret: None, ..full.clone() };
     assert!(!BitwardenCli::new(cfg(PassphraseMode::Stored), no_secret, true).configured());
     let mut no_server = cfg(PassphraseMode::Stored);
     no_server.server_url.clear();
@@ -288,10 +288,10 @@ fn it_counts_as_configured_only_with_everything_a_login_needs() {
 fn the_prompt_names_the_server_and_the_remember_time() {
     let mut c = cfg(PassphraseMode::Ask);
     c.password_remember_secs = 900;
-    let p = BitwardenCli::new(c, BitwardenCliSecrets::default(), true);
+    let p = BitwardenCli::new(c, BitwardenSecrets::default(), true);
     assert_eq!(p.passphrase_prompt(), Some(900));
     assert_eq!(p.server_host().as_deref(), Some("vault.example.com"));
-    let stored = BitwardenCli::new(cfg(PassphraseMode::Stored), BitwardenCliSecrets::default(), true);
+    let stored = BitwardenCli::new(cfg(PassphraseMode::Stored), BitwardenSecrets::default(), true);
     assert_eq!(stored.passphrase_prompt(), None);
 }
 
@@ -308,7 +308,7 @@ async fn live_list_and_resolve() {
         serde_json::from_str(&std::fs::read_to_string(std::env::var("REACH_BW_LIVE").expect("REACH_BW_LIVE")).unwrap()).unwrap();
     let field = |k: &str| seed[k].as_str().unwrap().to_string();
     crate::set_app_data_dir(std::env::temp_dir().join(format!("reach-bw-live-{}", uuid::Uuid::new_v4())));
-    let cfg = BitwardenCliConfig {
+    let cfg = BitwardenConfig {
         cli_path: Some(std::env::var("REACH_BW_CLI").expect("REACH_BW_CLI")),
         server_url: field("server"),
         client_id: field("client_id"),
@@ -316,7 +316,7 @@ async fn live_list_and_resolve() {
         password_mode: PassphraseMode::Stored,
         password_remember_secs: 0,
     };
-    let secrets = |master: &str| BitwardenCliSecrets {
+    let secrets = |master: &str| BitwardenSecrets {
         client_secret: Some(Zeroizing::new(field("client_secret"))),
         master_password: Some(Zeroizing::new(master.into())),
     };

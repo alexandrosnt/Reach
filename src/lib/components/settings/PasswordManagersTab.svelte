@@ -30,7 +30,7 @@
 	import Toggle from '#lib/components/shared/Toggle.svelte';
 	import Input from '#lib/components/shared/Input.svelte';
 	import Button from '#lib/components/shared/Button.svelte';
-	import BitwardenCliSection from './BitwardenCliSection.svelte';
+	import BitwardenSection from './BitwardenSection.svelte';
 	import {
 		configInputFromView,
 		pwmanagerForgetPassphrase,
@@ -265,8 +265,9 @@
 				passphrase: !asking && passphrase ? passphrase : null,
 				totp_secret: totpSecret.trim() || null
 			},
-			// Saved as it is stored: this form edits Passbolt only.
-			bitwarden_cli: configInputFromView(view!).bitwarden_cli
+			// Saved as they are stored: this form edits Passbolt only.
+			bitwarden_cli: configInputFromView(view!).bitwarden_cli,
+			bitwarden: configInputFromView(view!).bitwarden
 		};
 	}
 
@@ -605,7 +606,8 @@
 			<p class="note">{t('pwmanager.note')}</p>
 		</div>
 
-		<BitwardenCliSection {view} {enabled} onsaved={(v) => (view = v)} />
+		<BitwardenSection provider="bitwarden" {view} {enabled} onsaved={(v) => (view = v)} />
+		<BitwardenSection provider="bitwarden_cli" {view} {enabled} onsaved={(v) => (view = v)} />
 	{/if}
 </div>
 

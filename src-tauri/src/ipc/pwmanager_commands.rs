@@ -23,6 +23,7 @@ fn view(loaded: &config::Loaded) -> PasswordManagersView {
     let mut view = PasswordManagersView::from(loaded);
     view.passbolt.passphrase_cached = pwmanager::passphrase_cached(loaded, ProviderId::Passbolt);
     view.bitwarden_cli.password_cached = pwmanager::passphrase_cached(loaded, ProviderId::BitwardenCli);
+    view.bitwarden.password_cached = pwmanager::passphrase_cached(loaded, ProviderId::Bitwarden);
     view
 }
 
