@@ -150,6 +150,7 @@ fn the_cli_path_is_not_kept_in_the_synced_vault() {
     let config = PasswordManagersConfig {
         enabled: true,
         passbolt: PassboltConfig { cli_path: Some("/usr/bin/passbolt".into()), ..Default::default() },
+        ..Default::default()
     };
     let json = serde_json::to_string(&config).unwrap();
     assert!(!json.contains("cli_path") && !json.contains("/usr/bin"), "{json}");
@@ -164,7 +165,7 @@ fn device_settings_round_trip() {
     let dir = std::env::temp_dir().join(format!("reach-pwm-device-{}", uuid::Uuid::new_v4()));
     let path = dir.join("pwmanager").join("device.json");
     assert_eq!(read_device_settings(&path), DeviceSettings::default(), "missing");
-    let settings = DeviceSettings { passbolt_cli_path: Some(missing_cli()) };
+    let settings = DeviceSettings { passbolt_cli_path: Some(missing_cli()), bitwarden_cli_path: Some("/opt/bw/bw".into()) };
     write_device_settings(&path, &settings).unwrap();
     assert_eq!(read_device_settings(&path), settings);
     write_device_settings(&path, &DeviceSettings::default()).unwrap();
@@ -213,6 +214,7 @@ fn stored_config_defaults() {
     let json = serde_json::to_value(PasswordManagersConfig {
         enabled: true,
         passbolt: PassboltConfig { credentials: CredentialsMode::CliConfig, mfa_mode: MfaMode::TotpSecret, ..Default::default() },
+        ..Default::default()
     })
     .unwrap();
     assert_eq!(json["passbolt"]["credentials"], "cli_config");
@@ -264,12 +266,13 @@ fn bad_input_is_refused_before_anything_is_stored() {
 #[test]
 fn the_view_says_which_secrets_exist_and_never_what_they_are() {
     let loaded = Loaded {
-        config: PasswordManagersConfig { enabled: true, passbolt: PassboltConfig::default() },
+        config: PasswordManagersConfig { enabled: true, ..Default::default() },
         passbolt_secrets: PassboltSecrets {
             private_key: Some(Zeroizing::new(KEY.into())),
             passphrase: Some(Zeroizing::new("hunter2-passphrase".into())),
             totp_secret: None,
         },
+        ..Default::default()
     };
     let json = serde_json::to_string(&PasswordManagersView::from(&loaded)).unwrap();
     assert!(json.contains(r#""has_private_key":true"#), "{json}");
@@ -391,8 +394,9 @@ fn the_view_shows_the_passphrase_mode() {
         config: PasswordManagersConfig {
             enabled: true,
             passbolt: PassboltConfig { passphrase_mode: Some(PassphraseMode::Ask), passphrase_remember_secs: 3600, ..Default::default() },
+            ..Default::default()
         },
-        passbolt_secrets: PassboltSecrets::default(),
+        ..Default::default()
     };
     let json = serde_json::to_value(PasswordManagersView::from(&loaded)).unwrap();
     assert_eq!(json["passbolt"]["passphrase_mode"], "ask");
@@ -420,4 +424,125 @@ fn a_save_that_was_already_asking_deletes_no_stored_passphrase() {
         assert!(matches!(passphrase_effect(&set, stored), SecretChange::Set(_)));
     }
     assert_eq!(format!("{:?}", SecretChange::ClearIfWasStored), "ClearIfWasStored");
+}
+
+// ---------------------------------------------------------------------------
+// Bitwarden CLI
+
+const BW_CLIENT_ID: &str = "user.11111111-2222-4333-8444-555555555555";
+
+fn bw_input(bitwarden_cli: serde_json::Value) -> PasswordManagersConfigInput {
+    input(serde_json::json!({ "enabled": false, "passbolt": {}, "bitwarden_cli": bitwarden_cli }))
+}
+
+#[test]
+fn bitwarden_defaults_ask_for_the_master_password() {
+    let c = BitwardenCliConfig::default();
+    assert!(c.asks_password());
+    assert_eq!(c.remember_secs(), DEFAULT_REMEMBER_SECS);
+    // A configuration from before the Bitwarden CLI existed reads with its defaults.
+    let old = parse_config(r#"{"enabled":true,"passbolt":{"server_address":"https://pb.example.com"}}"#).unwrap();
+    assert_eq!(old.bitwarden_cli, BitwardenCliConfig::default());
+    // A save from a window that does not send it yet keeps working.
+    let mut i = input(serde_json::json!({ "enabled": false, "passbolt": {} }));
+    let v = validate_input(&mut i, None).unwrap();
+    assert_eq!(v.config.bitwarden_cli.server_url, "");
+    assert!(matches!(v.bitwarden_client_secret, SecretChange::Keep));
+}
+
+#[test]
+fn bitwarden_client_ids_must_be_personal_api_keys() {
+    assert_eq!(validate_client_id("").unwrap(), "");
+    assert_eq!(validate_client_id(&format!(" {BW_CLIENT_ID} ")).unwrap(), BW_CLIENT_ID);
+    assert_eq!(validate_client_id(&BW_CLIENT_ID.to_uppercase().replace("USER.", "user.")).unwrap(), BW_CLIENT_ID);
+    for bad in [
+        "organization.11111111-2222-4333-8444-555555555555",
+        "11111111-2222-4333-8444-555555555555",
+        "user.",
+        "user.not-a-uuid",
+        "user.{11111111-2222-4333-8444-555555555555}",
+        "user.11111111-2222-4333-8444-555555555555 --raw",
+    ] {
+        assert!(validate_client_id(bad).is_err(), "accepted {bad:?}");
+    }
+}
+
+#[test]
+fn bitwarden_settings_are_checked() {
+    let mut i = bw_input(serde_json::json!({
+        "server_url": " https://Vault.Example.com/ ",
+        "client_id": BW_CLIENT_ID,
+        "client_secret": " AbCdEf0123 ",
+        "password_mode": "stored",
+        "master_password": "hunter2 with spaces ",
+        "timeout_secs": 1,
+        "password_remember_secs": 999_999,
+    }));
+    let v = validate_input(&mut i, None).unwrap();
+    let b = &v.config.bitwarden_cli;
+    assert_eq!(b.server_url, "https://vault.example.com");
+    assert_eq!(b.client_id, BW_CLIENT_ID);
+    assert_eq!(b.timeout_secs, MIN_TIMEOUT_SECS);
+    assert_eq!(b.password_remember_secs, MAX_REMEMBER_SECS);
+    assert!(matches!(&v.bitwarden_client_secret, SecretChange::Set(s) if s.as_str() == "AbCdEf0123"));
+    assert!(matches!(&v.bitwarden_master_password, SecretChange::Set(s) if s.as_str() == "hunter2 with spaces "), "kept as typed");
+
+    for bad in [
+        serde_json::json!({ "server_url": "http://vault.example.com" }),
+        serde_json::json!({ "client_id": "organization.x" }),
+        serde_json::json!({ "client_secret": "abc;rm" }),
+        serde_json::json!({ "password_mode": "stored", "master_password": "a\u{0}b" }),
+        serde_json::json!({ "cli_path": "bw.cmd" }),
+    ] {
+        let mut i = bw_input(bad.clone());
+        assert!(validate_input(&mut i, None).is_err(), "accepted {bad}");
+    }
+}
+
+#[test]
+fn asking_for_the_bitwarden_master_password_never_stores_one() {
+    let mut i = bw_input(serde_json::json!({ "password_mode": "ask", "master_password": "typed anyway" }));
+    let v = validate_input(&mut i, None).unwrap();
+    assert!(matches!(v.bitwarden_master_password, SecretChange::Clear));
+    let mut i = bw_input(serde_json::json!({ "password_mode": "stored" }));
+    assert!(matches!(validate_input(&mut i, None).unwrap().bitwarden_master_password, SecretChange::Keep));
+    let mut i = bw_input(serde_json::json!({ "password_mode": "stored", "clear_master_password": true, "master_password": "x" }));
+    assert!(matches!(validate_input(&mut i, None).unwrap().bitwarden_master_password, SecretChange::Clear));
+}
+
+#[test]
+fn a_new_bitwarden_account_resets_the_cli_logins() {
+    let stored = BitwardenCliConfig {
+        server_url: "https://vault.example.com".into(),
+        client_id: BW_CLIENT_ID.into(),
+        ..Default::default()
+    };
+    let save = |json: serde_json::Value| validate_input(&mut bw_input(json), None).unwrap();
+    let same = serde_json::json!({ "server_url": "https://vault.example.com", "client_id": BW_CLIENT_ID, "timeout_secs": 90 });
+    assert!(!changes_bitwarden_account(&stored, &save(same)));
+    let server = serde_json::json!({ "server_url": "https://vault.bitwarden.eu", "client_id": BW_CLIENT_ID });
+    assert!(changes_bitwarden_account(&stored, &save(server)));
+    let id = serde_json::json!({ "server_url": "https://vault.example.com", "client_id": "user.99999999-2222-4333-8444-555555555555" });
+    assert!(changes_bitwarden_account(&stored, &save(id)));
+    let secret = serde_json::json!({ "server_url": "https://vault.example.com", "client_id": BW_CLIENT_ID, "client_secret": "New0123" });
+    assert!(changes_bitwarden_account(&stored, &save(secret)));
+}
+
+#[test]
+fn the_view_never_holds_bitwarden_secrets() {
+    let loaded = Loaded {
+        bitwarden_cli_secrets: BitwardenCliSecrets {
+            client_secret: Some(Zeroizing::new("AbCdEf0123".into())),
+            master_password: Some(Zeroizing::new("hunter2-master".into())),
+        },
+        ..Default::default()
+    };
+    let json = serde_json::to_string(&PasswordManagersView::from(&loaded)).unwrap();
+    assert!(json.contains(r#""has_client_secret":true"#), "{json}");
+    assert!(json.contains(r#""has_master_password":true"#), "{json}");
+    assert!(!json.contains("AbCdEf0123") && !json.contains("hunter2-master"), "{json}");
+    let debug = format!("{:?}", loaded.bitwarden_cli_secrets);
+    assert!(!debug.contains("AbCdEf0123") && !debug.contains("hunter2-master"), "{debug}");
+    assert!(is_reserved_setting_key(BITWARDEN_CLI_CLIENT_SECRET));
+    assert!(is_reserved_setting_key(BITWARDEN_CLI_MASTER_PASSWORD));
 }

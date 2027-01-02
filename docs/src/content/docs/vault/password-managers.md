@@ -1,11 +1,16 @@
 ---
-title: Password Managers (Passbolt)
-description: Let a session take its password from Passbolt instead of keeping a copy in Reach's vault.
+title: Password Managers (Passbolt, Bitwarden)
+description: Let a session take its password from Passbolt, Bitwarden or Vaultwarden instead of keeping a copy in Reach's vault.
 ---
 
 If your team already keeps its server passwords in a password manager, a session in Reach can point at the entry there instead of holding a copy of the password. Reach fetches the password when you connect, uses it for the login, and forgets it. Change the password in the manager and every session that points at it uses the new one the next time it connects.
 
-The first password manager Reach can read from is **[Passbolt](https://www.passbolt.com/)**, through Passbolt's own command-line client, **go-passbolt-cli**. The integration is built so that others (Bitwarden, 1Password, KeePassXC) can follow the same way.
+Reach can read from two password managers:
+
+- **[Passbolt](https://www.passbolt.com/)**, through Passbolt's own command-line client, **go-passbolt-cli**.
+- **[Bitwarden](https://bitwarden.com/)** and **[Vaultwarden](https://github.com/dani-garcia/vaultwarden)**, through the official Bitwarden command-line client, **`bw`**. See [Bitwarden and Vaultwarden](#bitwarden-and-vaultwarden) below.
+
+Most of this page describes Passbolt. The parts about how a session uses an entry, references you did not pick, and several devices apply to both.
 
 ## What you need
 
@@ -81,6 +86,49 @@ The same goes for a session reached through another one:
 
 The reference to the entry is stored with the session and syncs with it. Reach versions from before this feature do not know it: they still open the session, but **saving it in an older Reach drops the reference**, and the session is left without a password. Update Reach on every device that edits these sessions, or edit them only where Reach is up to date.
 
+## Bitwarden and Vaultwarden
+
+Vaultwarden is a server that uses the Bitwarden API, so one provider covers both. Only the server URL is different.
+
+### What you need
+
+- A Bitwarden account (cloud or self-hosted) or a Vaultwarden server.
+- The **Bitwarden CLI (`bw`)** on the computer that runs Reach:
+  - **Windows:** the standalone `bw.exe` from the [download page](https://bitwarden.com/download/#downloads-command-line-interface). Reach does not run the npm package, because on Windows it installs `bw.cmd`, a script.
+  - **macOS:** `brew install bitwarden-cli`, or the standalone download.
+  - **Linux:** the standalone download, or `snap install bw`.
+- Your **personal API key**. In the web vault, open *Settings → Security → Keys → View API key*. You need the `client_id` (it starts with `user.`) and the `client_secret`.
+- Your **master password**. Reach can ask for it when it needs it instead of storing it.
+
+### Setting it up
+
+1. Open Settings → Password managers and switch **Password managers** on.
+2. In the **Bitwarden / Vaultwarden (CLI)** card, make sure that Reach found `bw` and its version. If it did not, install it or enter the path to `bw` / `bw.exe`. The same rules apply as for the Passbolt CLI: the path is kept on this device only, the file must be named `bw` or `bw.exe`, it must be on this computer, and other users must not be able to change it or its folder.
+3. Enter the **server URL**:
+   - Bitwarden cloud, US: `https://vault.bitwarden.com`
+   - Bitwarden cloud, EU: `https://vault.bitwarden.eu`
+   - Vaultwarden or a self-hosted Bitwarden: the address of your server, for example `https://vault.example.com`.
+4. Enter the API key's **client_id** and **client_secret**. Reach keeps the client_secret encrypted in the settings vault and never shows it again.
+5. Choose what happens to the **master password**: *Ask when needed* (the default) or *Store in Reach's vault*. These work as for the Passbolt passphrase, with the same *Remember for* times and *Forget now*.
+6. Press **Test connection**. Reach signs in, lists your items and tells you how many it can see.
+
+In the session editor, the key button of a password field now offers both providers. The picker lists your **login items that have a password**, with their name, username and first URL. Secure notes, cards, identities and items in the trash are not listed.
+
+### How Reach runs `bw`
+
+- **Its own data folder for each account.** `bw` keeps a login and an encrypted copy of the vault on disk. Reach gives it a folder of its own, under Reach's data folder, for each combination of server and client_id. Your own `bw` login (made with `bw login`) is not used or changed. When you change the server, the client_id or the client_secret, Reach removes these folders, and the next fetch signs in again.
+- **A fetch is a short sequence.** Reach unlocks the vault with the master password (`bw unlock`), syncs it (`bw sync`) and reads the one password (`bw get password`). If the folder has no login yet, or the login expired, Reach first signs in with the API key (`bw login --apikey`). A sign-in with the API key needs no second factor and sends no new-device email. Because of the sync, a password changed in Bitwarden is used at the next connect. A fetch takes a few seconds, because each step starts `bw` again.
+- **Secrets stay out of the command line.** The client_secret, the master password and the session key from `bw unlock` go to `bw` in its environment, never as arguments. Each step gets only the secret that it needs. Reach forgets the session key when the fetch ends.
+- **An almost empty environment.** `bw` gets the same short allowlist of environment variables as the Passbolt CLI. Variables that change how `bw` or its Node runtime behave, for example `NODE_OPTIONS`, `NODE_TLS_REJECT_UNAUTHORIZED` and `NODE_EXTRA_CA_CERTS`, never reach it. `bw` never prompts: Reach starts it with `--nointeraction` and no input.
+- **One `bw` at a time.** The steps of one fetch share a data file, so Reach runs one `bw` sequence at a time.
+- **What the listing reads.** `bw list items` prints whole items, the passwords too. Reach reads this output into memory that it wipes after use, keeps only the names, usernames, URLs and folders, and sends nothing else to the window. Reading a password at connect time prints that password only.
+
+### Limits
+
+- The server's TLS certificate must come from a public certificate authority (for example Let's Encrypt). `bw` has its own list of trusted authorities, and Reach does not pass `NODE_EXTRA_CA_CERTS` to it, so a private certificate authority does not work yet.
+- The `bw` data folder holds the API login tokens and the encrypted vault. Without the master password, nobody can read the passwords in it. Whoever can read the folder can still use the tokens to download the encrypted vault.
+- `bw` from snap can refuse to use a data folder outside its own area. If Test connection fails with a file error, use the standalone download.
+
 ## Troubleshooting
 
 | Message | What to do |
@@ -92,3 +140,6 @@ The reference to the entry is stored with the session and syncs with it. Reach v
 | *The entry was not found* | The entry was deleted in Passbolt, or is no longer shared with you. Pick another one in the session editor. |
 | *The session this connection goes through has changed since you saved it* | Someone changed where that session connects. Check it, then open the database connection in the database editor and save it again. |
 | *Password managers are turned off* | Switch them on in Settings → Password managers. |
+| *Bitwarden (CLI): the master password was not accepted* | Enter the master password again. With *Ask when needed*, Reach asks again by itself, up to three times. |
+| *Bitwarden (CLI): the API key … was not accepted* | Copy the client_id and client_secret again from the web vault (*Settings → Security → Keys → View API key*). |
+| *Bitwarden (CLI): the server's TLS certificate is not trusted* | The server uses a private certificate authority. See *Limits* above. |

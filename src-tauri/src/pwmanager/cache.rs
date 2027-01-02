@@ -17,8 +17,8 @@
 //!   Save, would fill the cache with that account's entries.
 //! - **Entries are filed under the account they came from**
 //!   ([`CacheKey`]): the provider and a keyed hash of what decides whose
-//!   entries come back (CLI, credentials mode, server, MFA mode, private
-//!   key). Different settings never see each other's listing, even before a
+//!   entries come back (Passbolt: CLI, credentials mode, server, MFA mode,
+//!   private key; Bitwarden: CLI, server, API key). Different settings never see each other's listing, even before a
 //!   clear.
 //!
 //! The cache is also cleared when the vault is locked (see
@@ -60,6 +60,13 @@ impl CacheKey {
                 c.server_address.trim().hash(&mut h);
                 c.mfa_mode.hash(&mut h);
                 loaded.passbolt_secrets.private_key.as_ref().map(|k| k.as_bytes()).hash(&mut h);
+            }
+            ProviderId::BitwardenCli => {
+                let c = &loaded.config.bitwarden_cli;
+                c.cli_path.as_deref().map(str::trim).hash(&mut h);
+                c.server_url.trim().hash(&mut h);
+                c.client_id.trim().hash(&mut h);
+                loaded.bitwarden_cli_secrets.client_secret.as_ref().map(|k| k.as_bytes()).hash(&mut h);
             }
         }
         Self { provider, account: h.finish() }

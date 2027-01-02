@@ -2,7 +2,8 @@
 //!
 //! The non-secret part is one JSON value in the `__settings__` vault under
 //! [`CONFIG_KEY`]. Each secret (the Passbolt private key, its passphrase, a
-//! TOTP seed) is a separate entry in the same vault, encrypted like every
+//! TOTP seed, the Bitwarden API key's client_secret and master password) is
+//! a separate entry in the same vault, encrypted like every
 //! other setting, so the configuration can be read and shown without
 //! touching them. No IPC command returns a secret: the view says only
 //! whether one is stored (`has_private_key` and so on), and saving takes a
@@ -17,7 +18,7 @@
 //! already asking leaves the vault's passphrase entry alone, so a form
 //! filled from defaults cannot delete it by accident.
 //!
-//! One setting is not in the vault: the path of the CLI binary. The
+//! One setting is not in the vault: the path of each CLI binary. The
 //! `__settings__` vault syncs to every device of the account (and a shared
 //! vault's members could reach it), and that binary is handed the private
 //! key and passphrase, so a path checked on one computer must not become
@@ -41,6 +42,9 @@ pub const CONFIG_KEY: &str = "password_managers";
 pub const PASSBOLT_PRIVATE_KEY: &str = "pwmanager.passbolt.private_key";
 pub const PASSBOLT_PASSPHRASE: &str = "pwmanager.passbolt.passphrase";
 pub const PASSBOLT_TOTP_SECRET: &str = "pwmanager.passbolt.totp_secret";
+/// The settings-vault keys of the Bitwarden CLI secrets.
+pub const BITWARDEN_CLI_CLIENT_SECRET: &str = "pwmanager.bitwarden_cli.client_secret";
+pub const BITWARDEN_CLI_MASTER_PASSWORD: &str = "pwmanager.bitwarden_cli.master_password";
 
 /// Settings keys only this module may read or write. The generic settings
 /// commands refuse them, so a secret cannot be read back through those.
@@ -63,6 +67,9 @@ const PGP_PRIVATE_END: &str = "-----END PGP PRIVATE KEY BLOCK-----";
 pub const MAX_PASSPHRASE_BYTES: usize = 1024;
 const MAX_SERVER_ADDRESS_CHARS: usize = 2048;
 const MAX_CLI_PATH_CHARS: usize = 4096;
+/// The longest API key client_secret Reach takes. Bitwarden's are 30
+/// characters.
+const MAX_CLIENT_SECRET_CHARS: usize = 256;
 
 pub const DEFAULT_TIMEOUT_SECS: u32 = 60;
 pub const MIN_TIMEOUT_SECS: u32 = 10;
@@ -189,12 +196,63 @@ impl PassboltConfig {
     }
 }
 
+/// The Bitwarden CLI settings that are not secret.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct BitwardenCliConfig {
+    /// The `bw` binary. Empty: found on PATH. Kept on this device only, like
+    /// the Passbolt CLI path.
+    #[serde(skip)]
+    pub cli_path: Option<String>,
+    /// The Bitwarden or Vaultwarden server, e.g. `https://vault.bitwarden.com`.
+    pub server_url: String,
+    /// The personal API key's client_id (`user.<uuid>`). Not secret: it only
+    /// names the account. The client_secret is a vault secret.
+    pub client_id: String,
+    pub timeout_secs: u32,
+    /// Asked for (the default) or stored.
+    pub password_mode: PassphraseMode,
+    /// How long an asked master password is kept in memory, in seconds.
+    pub password_remember_secs: u32,
+}
+
+impl Default for BitwardenCliConfig {
+    fn default() -> Self {
+        Self {
+            cli_path: None,
+            server_url: String::new(),
+            client_id: String::new(),
+            timeout_secs: DEFAULT_TIMEOUT_SECS,
+            password_mode: PassphraseMode::Ask,
+            password_remember_secs: DEFAULT_REMEMBER_SECS,
+        }
+    }
+}
+
+impl BitwardenCliConfig {
+    /// The timeout of one `bw` run, inside the range Settings allows.
+    pub fn timeout_secs(&self) -> u32 {
+        clamp_timeout(self.timeout_secs)
+    }
+
+    /// How long an asked master password is kept, within what Reach allows.
+    pub fn remember_secs(&self) -> u32 {
+        clamp_remember(self.password_remember_secs)
+    }
+
+    /// Whether a login needs the user to type the master password.
+    pub fn asks_password(&self) -> bool {
+        self.password_mode == PassphraseMode::Ask
+    }
+}
+
 /// Everything Settings → Password managers stores, minus the secrets.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(default)]
 pub struct PasswordManagersConfig {
     pub enabled: bool,
     pub passbolt: PassboltConfig,
+    pub bitwarden_cli: BitwardenCliConfig,
 }
 
 /// The Passbolt secrets, read from the vault for one call and wiped when
@@ -216,11 +274,29 @@ impl fmt::Debug for PassboltSecrets {
     }
 }
 
+/// The Bitwarden CLI secrets, read from the vault for one call and wiped
+/// when dropped. Its `Debug` says only which are present.
+#[derive(Clone, Default)]
+pub struct BitwardenCliSecrets {
+    pub client_secret: Option<Zeroizing<String>>,
+    pub master_password: Option<Zeroizing<String>>,
+}
+
+impl fmt::Debug for BitwardenCliSecrets {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BitwardenCliSecrets")
+            .field("has_client_secret", &self.client_secret.is_some())
+            .field("has_master_password", &self.master_password.is_some())
+            .finish()
+    }
+}
+
 /// The configuration and secrets, as read for one call.
 #[derive(Clone, Default, Debug)]
 pub struct Loaded {
     pub config: PasswordManagersConfig,
     pub passbolt_secrets: PassboltSecrets,
+    pub bitwarden_cli_secrets: BitwardenCliSecrets,
 }
 
 /// What `pwmanager_get_config` and `pwmanager_save_config` return. No
@@ -229,6 +305,22 @@ pub struct Loaded {
 pub struct PasswordManagersView {
     pub enabled: bool,
     pub passbolt: PassboltView,
+    pub bitwarden_cli: BitwardenCliView,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct BitwardenCliView {
+    pub cli_path: Option<String>,
+    pub server_url: String,
+    pub client_id: String,
+    pub timeout_secs: u32,
+    pub has_client_secret: bool,
+    pub has_master_password: bool,
+    pub password_mode: PassphraseMode,
+    pub password_remember_secs: u32,
+    /// An asked master password is in memory now for this account. Filled
+    /// in by the commands; `false` from `From<&Loaded>` alone.
+    pub password_cached: bool,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -267,6 +359,20 @@ impl From<&Loaded> for PasswordManagersView {
                 passphrase_remember_secs: p.remember_secs(),
                 passphrase_cached: false,
             },
+            bitwarden_cli: {
+                let b = &l.config.bitwarden_cli;
+                BitwardenCliView {
+                    cli_path: b.cli_path.clone(),
+                    server_url: b.server_url.clone(),
+                    client_id: b.client_id.clone(),
+                    timeout_secs: b.timeout_secs(),
+                    has_client_secret: l.bitwarden_cli_secrets.client_secret.is_some(),
+                    has_master_password: l.bitwarden_cli_secrets.master_password.is_some(),
+                    password_mode: b.password_mode,
+                    password_remember_secs: b.remember_secs(),
+                    password_cached: false,
+                }
+            },
         }
     }
 }
@@ -278,6 +384,36 @@ pub struct PasswordManagersConfigInput {
     #[zeroize(skip)]
     pub enabled: bool,
     pub passbolt: PassboltConfigInput,
+    /// Settings always sends it. Left out, the Bitwarden CLI settings are
+    /// saved as the defaults (its stored secrets are kept).
+    #[serde(default)]
+    pub bitwarden_cli: BitwardenCliConfigInput,
+}
+
+#[derive(Deserialize, Default, Zeroize, ZeroizeOnDrop)]
+pub struct BitwardenCliConfigInput {
+    #[serde(default)]
+    pub cli_path: Option<String>,
+    #[serde(default)]
+    pub server_url: String,
+    #[serde(default)]
+    pub client_id: String,
+    #[serde(default)]
+    pub timeout_secs: Option<u32>,
+    /// Asked for or stored. Asked for removes a stored master password.
+    #[serde(default)]
+    #[zeroize(skip)]
+    pub password_mode: PassphraseMode,
+    #[serde(default)]
+    pub password_remember_secs: Option<u32>,
+    #[serde(default)]
+    pub client_secret: Option<String>,
+    #[serde(default)]
+    pub master_password: Option<String>,
+    #[serde(default)]
+    pub clear_client_secret: bool,
+    #[serde(default)]
+    pub clear_master_password: bool,
 }
 
 #[derive(Deserialize, Zeroize, ZeroizeOnDrop)]
@@ -361,6 +497,8 @@ pub struct ValidatedSave {
     pub private_key: SecretChange,
     pub passphrase: SecretChange,
     pub totp_secret: SecretChange,
+    pub bitwarden_client_secret: SecretChange,
+    pub bitwarden_master_password: SecretChange,
 }
 
 pub fn clamp_timeout(secs: u32) -> u32 {
@@ -377,6 +515,12 @@ pub fn clamp_remember(secs: u32) -> u32 {
 /// port, IDN as punycode), without a trailing slash, so the stored address
 /// is exactly the one that was checked.
 pub fn validate_server_address(raw: &str) -> Result<String, String> {
+    validate_https_url(raw, "https://passbolt.example.com")
+}
+
+/// A server URL as [`validate_server_address`] checks it. `example` is shown
+/// in the error for a value that is not a URL.
+pub fn validate_https_url(raw: &str, example: &str) -> Result<String, String> {
     let s = raw.trim();
     if s.is_empty() {
         return Ok(String::new());
@@ -387,7 +531,7 @@ pub fn validate_server_address(raw: &str) -> Result<String, String> {
     if s.chars().any(|c| c.is_control() || c.is_whitespace()) {
         return Err("The server address cannot contain spaces or control characters".into());
     }
-    let url = reqwest::Url::parse(s).map_err(|_| "The server address is not a valid URL (e.g. https://passbolt.example.com)".to_string())?;
+    let url = reqwest::Url::parse(s).map_err(|_| format!("The server address is not a valid URL (e.g. {example})"))?;
     if url.scheme() != "https" {
         return Err("The server address must start with https://".into());
     }
@@ -431,7 +575,7 @@ pub fn validate_private_key(key: &str) -> Result<(), String> {
 /// is read, whatever its size claims.
 pub fn read_private_key_file(path: &str) -> Result<Zeroizing<String>, String> {
     let trimmed = path.trim();
-    if super::passbolt::is_network_path(trimmed) {
+    if super::cli::is_network_path(trimmed) {
         return Err("The private key file must be on this computer, not on a network share".into());
     }
     let p = Path::new(trimmed);
@@ -502,6 +646,15 @@ fn validate_passphrase(p: &str) -> Result<(), String> {
 /// so a CLI that was uninstalled does not stop the user from switching the
 /// feature off; every run checks the file again anyway.
 pub fn validate_cli_path(raw: Option<&str>, check_file: bool) -> Result<Option<String>, String> {
+    validate_cli_path_for(&super::passbolt::SPEC, raw, check_file)
+}
+
+/// [`validate_cli_path`] for the CLI that `spec` describes.
+pub fn validate_cli_path_for(
+    spec: &super::cli::CliSpec,
+    raw: Option<&str>,
+    check_file: bool,
+) -> Result<Option<String>, String> {
     let Some(s) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
         return Ok(None);
     };
@@ -509,15 +662,46 @@ pub fn validate_cli_path(raw: Option<&str>, check_file: bool) -> Result<Option<S
         return Err("The CLI path is not valid".into());
     }
     let p = Path::new(s);
-    if !super::passbolt::is_network_path(s) && !p.is_absolute() {
-        return Err("The CLI path must be absolute (or leave it empty to find passbolt on PATH)".into());
+    if !super::cli::is_network_path(s) && !p.is_absolute() {
+        return Err(format!("The CLI path must be absolute (or leave it empty to find {} on PATH)", spec.program));
     }
-    let strip = |e: String| e.strip_prefix("Passbolt: ").map(str::to_string).unwrap_or(e);
-    super::passbolt::check_cli_path_shape(p).map_err(strip)?;
+    let prefix = format!("{}: ", spec.provider);
+    let strip = |e: String| e.strip_prefix(prefix.as_str()).map(str::to_string).unwrap_or(e);
+    super::cli::check_path_shape(spec, p).map_err(strip)?;
     if check_file {
-        super::passbolt::check_cli_file(p).map_err(strip)?;
+        super::cli::check_file(spec, p).map_err(strip)?;
     }
     Ok(Some(s.to_string()))
+}
+
+/// A Bitwarden personal API key client_id: `user.` and a UUID. An
+/// organization key (`organization.…`) cannot read the vault. Empty is
+/// allowed (not set up yet).
+pub fn validate_client_id(raw: &str) -> Result<String, String> {
+    let s = raw.trim();
+    if s.is_empty() {
+        return Ok(String::new());
+    }
+    let uuid = s
+        .strip_prefix("user.")
+        .ok_or_else(|| "The client_id must be your personal API key's, which starts with \"user.\"".to_string())?;
+    let parsed = uuid::Uuid::parse_str(uuid)
+        .ok()
+        .filter(|_| uuid.len() == 36)
+        .ok_or_else(|| "The client_id is not valid: \"user.\" and a UUID are expected".to_string())?;
+    Ok(format!("user.{}", parsed.hyphenated()))
+}
+
+/// A Bitwarden API key client_secret: letters and digits only.
+fn validate_client_secret(raw: &str) -> Result<Zeroizing<String>, String> {
+    let s = Zeroizing::new(raw.trim().to_string());
+    if s.chars().count() > MAX_CLIENT_SECRET_CHARS {
+        return Err("The client_secret is too long".into());
+    }
+    if !s.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return Err("The client_secret can contain only letters and digits".into());
+    }
+    Ok(s)
 }
 
 /// Check everything Settings sent, reading the key file if one was named.
@@ -527,9 +711,53 @@ pub fn validate_input(
     input: &mut PasswordManagersConfigInput,
     current_cli_path: Option<&str>,
 ) -> Result<ValidatedSave, String> {
+    let current = DeviceSettings { passbolt_cli_path: current_cli_path.map(str::to_string), ..Default::default() };
+    validate_input_with(input, &current)
+}
+
+/// [`validate_input`], with every CLI path this device has stored now.
+pub fn validate_input_with(
+    input: &mut PasswordManagersConfigInput,
+    current: &DeviceSettings,
+) -> Result<ValidatedSave, String> {
+    let changed = |new: Option<&str>, old: Option<&str>| {
+        new.map(str::trim).filter(|s| !s.is_empty()) != old.map(str::trim).filter(|s| !s.is_empty())
+    };
+    let b = &mut input.bitwarden_cli;
+    let check_bw_file = input.enabled && changed(b.cli_path.as_deref(), current.bitwarden_cli_path.as_deref());
+    let bitwarden_cli = BitwardenCliConfig {
+        cli_path: validate_cli_path_for(&super::bitwarden_cli::SPEC, b.cli_path.as_deref(), check_bw_file)?,
+        server_url: validate_https_url(&b.server_url, "https://vault.bitwarden.com").map_err(|e| e.replace("server address", "server URL"))?,
+        client_id: validate_client_id(&b.client_id)?,
+        timeout_secs: clamp_timeout(b.timeout_secs.unwrap_or(DEFAULT_TIMEOUT_SECS)),
+        password_mode: b.password_mode,
+        password_remember_secs: clamp_remember(b.password_remember_secs.unwrap_or(DEFAULT_REMEMBER_SECS)),
+    };
+    let bitwarden_client_secret = if b.clear_client_secret {
+        SecretChange::Clear
+    } else if let Some(secret) = b.client_secret.take().map(Zeroizing::new).filter(|s| !s.trim().is_empty()) {
+        SecretChange::Set(validate_client_secret(&secret)?)
+    } else {
+        SecretChange::Keep
+    };
+    let bitwarden_master_password = if b.password_mode == PassphraseMode::Ask {
+        // Asked for: a password sent along anyway is not kept, and a stored
+        // one goes. The two never coexist.
+        if let Some(mut sent) = b.master_password.take() {
+            sent.zeroize();
+        }
+        SecretChange::Clear
+    } else if b.clear_master_password {
+        SecretChange::Clear
+    } else if let Some(pass) = b.master_password.take().map(Zeroizing::new).filter(|s| !s.is_empty()) {
+        validate_passphrase(&pass).map_err(|e| e.replace("passphrase", "master password"))?;
+        SecretChange::Set(pass)
+    } else {
+        SecretChange::Keep
+    };
+
     let p = &mut input.passbolt;
-    let new_cli_path = p.cli_path.as_deref().map(str::trim).filter(|s| !s.is_empty());
-    let check_cli_file = input.enabled && new_cli_path != current_cli_path.map(str::trim).filter(|s| !s.is_empty());
+    let check_cli_file = input.enabled && changed(p.cli_path.as_deref(), current.passbolt_cli_path.as_deref());
     let config = PasswordManagersConfig {
         enabled: input.enabled,
         passbolt: PassboltConfig {
@@ -541,6 +769,7 @@ pub fn validate_input(
             passphrase_mode: p.passphrase_mode,
             passphrase_remember_secs: clamp_remember(p.passphrase_remember_secs.unwrap_or(DEFAULT_REMEMBER_SECS)),
         },
+        bitwarden_cli,
     };
 
     let private_key = if p.clear_private_key {
@@ -584,7 +813,7 @@ pub fn validate_input(
         SecretChange::Keep
     };
 
-    Ok(ValidatedSave { config, private_key, passphrase, totp_secret })
+    Ok(ValidatedSave { config, private_key, passphrase, totp_secret, bitwarden_client_secret, bitwarden_master_password })
 }
 
 // ---------------------------------------------------------------------------
@@ -601,6 +830,7 @@ pub fn device_settings_path() -> PathBuf {
 #[serde(default)]
 pub struct DeviceSettings {
     pub passbolt_cli_path: Option<String>,
+    pub bitwarden_cli_path: Option<String>,
 }
 
 /// The device settings in `path`. Missing or unreadable: none (find the CLI
@@ -629,9 +859,16 @@ pub fn write_device_settings(path: &Path, settings: &DeviceSettings) -> Result<(
     })
 }
 
-/// The CLI path this device has stored, if any.
+/// The Passbolt CLI path this device has stored, if any.
 pub fn device_cli_path() -> Option<String> {
-    read_device_settings(&device_settings_path()).passbolt_cli_path.filter(|s| !s.trim().is_empty())
+    device_settings().passbolt_cli_path
+}
+
+/// Every CLI path this device has stored, empty ones as `None`.
+pub fn device_settings() -> DeviceSettings {
+    let d = read_device_settings(&device_settings_path());
+    let clean = |p: Option<String>| p.filter(|s| !s.trim().is_empty());
+    DeviceSettings { passbolt_cli_path: clean(d.passbolt_cli_path), bitwarden_cli_path: clean(d.bitwarden_cli_path) }
 }
 
 // ---------------------------------------------------------------------------
@@ -648,7 +885,9 @@ pub async fn load(state: &AppState) -> Result<Loaded, String> {
         .await
         .and_then(|raw| parse_config(&raw))
         .unwrap_or_default();
-    config.passbolt.cli_path = device_cli_path();
+    let device = device_settings();
+    config.passbolt.cli_path = device.passbolt_cli_path;
+    config.bitwarden_cli.cli_path = device.bitwarden_cli_path;
     let secret = |v: Option<String>| v.map(Zeroizing::new).filter(|s| !s.is_empty());
     let passbolt_secrets = PassboltSecrets {
         private_key: secret(read_setting_by_key(&manager, PASSBOLT_PRIVATE_KEY).await),
@@ -656,7 +895,11 @@ pub async fn load(state: &AppState) -> Result<Loaded, String> {
         totp_secret: secret(read_setting_by_key(&manager, PASSBOLT_TOTP_SECRET).await),
     };
     config.passbolt.settle_passphrase_mode(passbolt_secrets.passphrase.is_some());
-    Ok(Loaded { config, passbolt_secrets })
+    let bitwarden_cli_secrets = BitwardenCliSecrets {
+        client_secret: secret(read_setting_by_key(&manager, BITWARDEN_CLI_CLIENT_SECRET).await),
+        master_password: secret(read_setting_by_key(&manager, BITWARDEN_CLI_MASTER_PASSWORD).await),
+    };
+    Ok(Loaded { config, passbolt_secrets, bitwarden_cli_secrets })
 }
 
 /// The stored configuration JSON. Unreadable means "as shipped": off.
@@ -665,6 +908,8 @@ pub fn parse_config(raw: &str) -> Option<PasswordManagersConfig> {
         Ok(mut c) => {
             c.passbolt.timeout_secs = clamp_timeout(c.passbolt.timeout_secs);
             c.passbolt.passphrase_remember_secs = clamp_remember(c.passbolt.passphrase_remember_secs);
+            c.bitwarden_cli.timeout_secs = clamp_timeout(c.bitwarden_cli.timeout_secs);
+            c.bitwarden_cli.password_remember_secs = clamp_remember(c.bitwarden_cli.password_remember_secs);
             Some(c)
         }
         Err(e) => {
@@ -700,8 +945,19 @@ async fn stored_passphrase_mode(manager: &crate::vault::VaultManager) -> Passphr
     stored.passbolt.passphrase_mode()
 }
 
-/// Store a checked save.
-pub async fn save(state: &AppState, save: &ValidatedSave) -> Result<(), String> {
+/// Whether a save can change which Bitwarden account the `bw` data folders
+/// are logged in to: then they are removed (see
+/// `super::bitwarden_cli::reset_logins`).
+pub fn changes_bitwarden_account(stored: &BitwardenCliConfig, save: &ValidatedSave) -> bool {
+    let new = &save.config.bitwarden_cli;
+    stored.server_url.trim() != new.server_url.trim()
+        || stored.client_id.trim() != new.client_id.trim()
+        || !matches!(save.bitwarden_client_secret, SecretChange::Keep)
+}
+
+/// Store a checked save. Returns whether the Bitwarden account may have
+/// changed ([`changes_bitwarden_account`]).
+pub async fn save(state: &AppState, save: &ValidatedSave) -> Result<bool, String> {
     let json = serde_json::to_string(&save.config).map_err(|e| e.to_string())?;
     let mut manager = state.vault_manager.lock().await;
     if manager.is_locked() {
@@ -709,18 +965,33 @@ pub async fn save(state: &AppState, save: &ValidatedSave) -> Result<(), String> 
     }
     // Before the new configuration replaces it.
     let stored_mode = stored_passphrase_mode(&manager).await;
+    let stored_bitwarden = read_setting_by_key(&manager, CONFIG_KEY)
+        .await
+        .and_then(|raw| parse_config(&raw))
+        .unwrap_or_default()
+        .bitwarden_cli;
+    let bitwarden_account_changed = changes_bitwarden_account(&stored_bitwarden, save);
     // The secrets first: if removing one fails, the configuration that says
     // it is gone ("Ask when needed") is not written, so what Settings shows
     // is never less than what is stored.
     apply_secret(&mut manager, PASSBOLT_PRIVATE_KEY, &save.private_key).await?;
     apply_secret(&mut manager, PASSBOLT_PASSPHRASE, passphrase_effect(&save.passphrase, stored_mode)).await?;
     apply_secret(&mut manager, PASSBOLT_TOTP_SECRET, &save.totp_secret).await?;
+    apply_secret(&mut manager, BITWARDEN_CLI_CLIENT_SECRET, &save.bitwarden_client_secret).await?;
+    // "Ask when needed" clears it on every save: delete only what is there.
+    let has_master_password = read_setting_by_key(&manager, BITWARDEN_CLI_MASTER_PASSWORD).await.map(Zeroizing::new).is_some();
+    if has_master_password || !matches!(save.bitwarden_master_password, SecretChange::Clear) {
+        apply_secret(&mut manager, BITWARDEN_CLI_MASTER_PASSWORD, &save.bitwarden_master_password).await?;
+    }
     write_setting_by_key(&mut manager, CONFIG_KEY, &json).await?;
     drop(manager);
     let path = device_settings_path();
     let mut device = read_device_settings(&path);
-    if device.passbolt_cli_path != save.config.passbolt.cli_path {
+    if device.passbolt_cli_path != save.config.passbolt.cli_path
+        || device.bitwarden_cli_path != save.config.bitwarden_cli.cli_path
+    {
         device.passbolt_cli_path = save.config.passbolt.cli_path.clone();
+        device.bitwarden_cli_path = save.config.bitwarden_cli.cli_path.clone();
         write_device_settings(&path, &device)?;
     }
     tracing::info!(
@@ -731,7 +1002,12 @@ pub async fn save(state: &AppState, save: &ValidatedSave) -> Result<(), String> 
         save.config.passbolt.passphrase_mode(),
         save.config.passbolt.remember_secs()
     );
-    Ok(())
+    tracing::info!(
+        "pwmanager: saved Bitwarden CLI configuration password={:?} remember={}s",
+        save.config.bitwarden_cli.password_mode,
+        save.config.bitwarden_cli.remember_secs()
+    );
+    Ok(bitwarden_account_changed)
 }
 
 #[cfg(test)]

@@ -76,6 +76,8 @@ struct Payload<'a> {
     prompt_id: &'a str,
     provider: &'static str,
     provider_name: &'static str,
+    /// What the secret is called: `passphrase` or `master_password`.
+    secret_kind: &'static str,
     /// `connect`, `list`, `test` or `other`.
     reason: &'static str,
     /// What is being connected to, for `connect`.
@@ -114,6 +116,7 @@ impl PassphraseAsker for tauri::AppHandle {
                 prompt_id: &id,
                 provider: request.provider.as_str(),
                 provider_name: request.provider.display_name(),
+                secret_kind: request.provider.secret_kind(),
                 reason: request.reason.code(),
                 target: request.reason.target(),
                 retry: request.retry,

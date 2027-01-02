@@ -21,7 +21,8 @@ use crate::state::AppState;
 
 fn view(loaded: &config::Loaded) -> PasswordManagersView {
     let mut view = PasswordManagersView::from(loaded);
-    view.passbolt.passphrase_cached = pwmanager::passphrase_cached(loaded);
+    view.passbolt.passphrase_cached = pwmanager::passphrase_cached(loaded, ProviderId::Passbolt);
+    view.bitwarden_cli.password_cached = pwmanager::passphrase_cached(loaded, ProviderId::BitwardenCli);
     view
 }
 
@@ -34,7 +35,7 @@ pub async fn pwmanager_get_config(state: State<'_, AppState>) -> Result<Password
 }
 
 /// Check and store the configuration. A secret left out keeps the stored one;
-/// the CLI path is stored on this device only. The cached entry lists are
+/// the CLI paths are stored on this device only. The cached entry lists are
 /// dropped (and any listing still running will not be cached): they may
 /// belong to another account. So is a passphrase kept in memory, and any
 /// passphrase question still open is cancelled.
@@ -43,11 +44,16 @@ pub async fn pwmanager_save_config(
     state: State<'_, AppState>,
     mut config: PasswordManagersConfigInput,
 ) -> Result<PasswordManagersView, String> {
-    let current_cli_path = config::device_cli_path();
-    let save = config::validate_input(&mut config, current_cli_path.as_deref())?;
+    let current = config::device_settings();
+    let save = config::validate_input_with(&mut config, &current)?;
     drop(config);
-    config::save(&state, &save).await?;
+    let bitwarden_account_changed = config::save(&state, &save).await?;
     drop(save);
+    if bitwarden_account_changed {
+        // The `bw` data folders may be logged in to the account the save
+        // replaced.
+        pwmanager::bitwarden_cli::reset_logins().await;
+    }
     pwmanager::clear_cache();
     pwmanager::forget_passphrase();
     let loaded = config::load(&state).await?;
